@@ -95,9 +95,15 @@ def n_steps(spec, budget):
     return int(np.floor(budget / spec["cost_per_step"] + 1e-9))
 
 
-def build(name, gamma):
+def chosen(name, budget=None):
+    """Entry of selected.yaml behind a name of the page; small budgets have their own settings for some policies."""
+    key = POLICIES[name][0]
+    return SELECTED.get(f"{key}_b20", SELECTED[key]) if budget is not None and budget <= 26 else SELECTED[key]
+
+
+def build(name, gamma, budget=None):
     """The policy object behind a name of the page; gamma = None keeps the weight chosen on the validation prompts."""
-    spec = dict(SELECTED[POLICIES[name][0]]["policy"])
+    spec = dict(chosen(name, budget)["policy"])
     if gamma is not None and "gamma" in spec:
         spec["gamma"] = gamma
     return policies.make(spec)
@@ -137,12 +143,12 @@ def run_jobs(sd, preview, prompt, seed, names, mode, steps, budget, gamma, every
     if same_steps:                                                        # one batch, one policy per image
         jobs = [(list(names), steps)]
     else:                                                                 # one image after the other, each with its own N
-        jobs = [([n], n_steps(SELECTED[POLICIES[n][0]], budget)) for n in names]
+        jobs = [([n], n_steps(chosen(n, budget), budget)) for n in names]
     images, results = {n: None for n in names}, {}
     emb1, noise1 = sd.encode([prompt]), sd.noise([seed])                  # the same noise for every policy
     for group, N in jobs:
         B, out = len(group), queue.Queue()
-        parts = policies.PerImage([build(n, gamma) for n in group])
+        parts = policies.PerImage([build(n, gamma, None if same_steps else budget) for n in group])
 
         def on_step(i, x, eps, info):
             if i % every == 0 and i < N - 1:

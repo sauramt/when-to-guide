@@ -4,6 +4,7 @@ defaults: {split: val, n: 200, scheduler: ddim}
 runs:
   - {id: val_N33_early_g11, steps: 33, policy: {policy: window, pos: early, gamma: 11, p: 0.5}}
   - {id: val_N38_early_p0.3_g11, steps: 38, policy: {policy: window, pos: early, gamma: 11, p: 0.3}}
+  - {id: val_N38_early_p0.3_g14, steps: 38, policy: {policy: window, pos: early, gamma: 14, p: 0.3}}
   - {id: val_N28_early_p0.75_g11, steps: 28, policy: {policy: window, pos: early, gamma: 11, p: 0.75}}
   - {id: val_N34_ibon_shift0.2_g11, steps: 34, policy: {policy: ib, gamma: 11, log_beta: null, stop: [shift, 0.2]}}
   - {id: val_N29_ibon_shift0.1_g11, steps: 29, policy: {policy: ib, gamma: 11, log_beta: null, stop: [shift, 0.1]}}

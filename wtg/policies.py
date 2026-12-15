@@ -34,6 +34,8 @@ import numpy as np
 
 from . import paths
 
+SIGNALS = ("D", "cos", "G", "norm_y", "norm_0")     # order of the last axis of the signal arrays stored with every run
+
 
 # ----------------------------------------------------------------------------------------------
 # Fixed schedules

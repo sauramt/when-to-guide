@@ -5,8 +5,9 @@ The images of wtg/sampler.py with constant guidance are compared with those of d
 the same initial noise, for both samplers.
 1. Strict tests, at most 2 of 255 grey levels apart:
    a. networks and latents in fp32 (with the reduced-precision TF32 mode of NVIDIA GPUs switched off);
-   b. networks and latents in fp16, one image at a time, exactly as the pipeline computes.
-2. The setting of the experiments (fp16 networks, fp32 latents, batches of 4) rounds differently, and 25 steps of
+   b. networks and latents in fp16, one image at a time and with the memory format of the pipeline, so that all
+      rounding is the same.
+2. The setting of the experiments (fp16 networks, fp32 latents, batches of 4, channels-last inputs) rounds differently, and 25 steps of
    sampling amplify rounding, so single pixels at edges can differ. The size of this effect is reported next to the
    one that the pipeline shows against itself when only the batch size changes.
 3. A window that covers the whole trajectory, and the adaptive policy without rules, must give exactly the latents of
@@ -48,11 +49,11 @@ def reference(sd, noise, name, batch):
     return (np.concatenate(out) * 255).round().astype(np.uint8)           # float in [0, 1] -> uint8
 
 
-def ours(sd, noise, name, batch, latent_dtype):
+def ours(sd, noise, name, batch, latent_dtype, channels_last=True):
     """The same images from our loop with the constant-guidance policy."""
     emb = sd.encode(PROMPTS)
     out = [sd.decode(sample(sd, emb[i:i + batch], noise[i:i + batch], policies.constant(GAMMA), STEPS, name,
-                            latent_dtype=latent_dtype)[0]) for i in range(0, len(PROMPTS), batch)]
+                            latent_dtype=latent_dtype, channels_last=channels_last)[0]) for i in range(0, len(PROMPTS), batch)]
     return np.concatenate(out)
 
 
@@ -77,7 +78,8 @@ if __name__ == "__main__":
     # 1b. fp16, with fp16 latents and one image at a time.
     sd = SD15()
     for name in ("ddim", "dpm"):
-        report[f"strict_fp16_{name}"] = difference(ours(sd, noise, name, 1, torch.float16), reference(sd, noise, name, 1))
+        report[f"strict_fp16_{name}"] = difference(ours(sd, noise, name, 1, torch.float16, channels_last=False),
+                                                     reference(sd, noise, name, 1))
     # 2. The setting of the experiments, and the pipeline against itself with another batch size.
     torch.cuda.reset_peak_memory_stats() if torch.cuda.is_available() else None
     for name in ("ddim", "dpm"):

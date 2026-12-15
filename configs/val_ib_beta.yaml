@@ -1,0 +1,11 @@
+# Threshold of IB-CFG as published (both branches at every step) on the 200 validation prompts, with the guidance weight
+# chosen in val_ib_gamma.yaml, and the setting that the paper uses for text-to-image generation (log beta* = 10, gamma = 7.5, for SD3).
+# pooled = one decision for a batch of four images (the paper averages D over the batch).
+defaults: {split: val, n: 200, scheduler: ddim}
+runs:
+  - {id: val_N25_ib7_g14, steps: 25, policy: {policy: ib, gamma: 14, log_beta: 7}}
+  - {id: val_N25_ib8_g14, steps: 25, policy: {policy: ib, gamma: 14, log_beta: 8}}
+  - {id: val_N25_ib6_g14, steps: 25, policy: {policy: ib, gamma: 14, log_beta: 6}}
+  - {id: val_N25_ib10_g14, steps: 25, policy: {policy: ib, gamma: 14, log_beta: 10}}
+  - {id: val_N25_ib10_g7.5, steps: 25, policy: {policy: ib, gamma: 7.5, log_beta: 10}}
+  - {id: val_N25_ib7_pooled_g14, steps: 25, policy: {policy: ib, gamma: 14, log_beta: 7, pooled: true}}

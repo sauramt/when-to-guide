@@ -1,12 +1,16 @@
 # Candidates of every policy family for scripts/select_settings.py. All runs use validation prompts only.
-reference: val_N25_cfg_g7.5        # constant CFG with the default guidance weight of Stable Diffusion 1.5
+reference: val_N25_cfg_g7.5        # constant CFG with the default guidance weight of Stable Diffusion 1.5 (a family can name another one)
 clip_margin: 0.5                   # a setting may lose at most this much CLIP score against the reference
 families:
   cfg:    {n: 100, runs: [val_N25_cfg_g5, val_N25_cfg_g7.5, val_N25_cfg_g11, val_N25_cfg_g14]}
   early:  {n: 100, runs: [val_N33_early_g5, val_N33_early_g7.5, val_N33_early_g11, val_N33_early_g14]}
-  middle: {n: 100, runs: [val_N33_middle_g5, val_N33_middle_g7.5, val_N33_middle_g11, val_N33_middle_g14]}
-  late:   {n: 100, runs: [val_N33_late_g5, val_N33_late_g7.5, val_N33_late_g11, val_N33_late_g14]}
+  middle: {n: 100, runs: [val_N33_middle_g5, val_N33_middle_g7.5, val_N33_middle_g11, val_N33_middle_g14, val_N33_middle_g20]}
+  late:   {n: 100, runs: [val_N33_late_g5, val_N33_late_g7.5, val_N33_late_g11, val_N33_late_g14, val_N33_late_g20]}
   interval: {n: 100, runs: [val_N29_interval_g5, val_N29_interval_g7.5, val_N29_interval_g11, val_N29_interval_g14]}
   ib_gamma: {n: 100, runs: [val_N25_ib7_g5, val_N25_ib7_g7.5, val_N25_ib7_g11, val_N25_ib7_g14]}
-  early_p: {n: 200, runs: [val_N33_early_g11, val_N38_early_p0.3_g11, val_N28_early_p0.75_g11]}
+  early_p: {n: 200, runs: [val_N33_early_g11, val_N38_early_p0.3_g11, val_N38_early_p0.3_g14, val_N28_early_p0.75_g11]}
   stop: {n: 200, runs: [val_N34_ibon_shift0.2_g11, val_N29_ibon_shift0.1_g11, val_N34_ibon_shiftabs0.1_g11]}
+  # Settings for the budget of 20 evaluations per image, where they can differ from those at 50:
+  cfg_b20: {n: 200, reference: val_N10_cfg_g7.5, runs: [val_N10_cfg_g5, val_N10_cfg_g7.5, val_N10_cfg_g11]}
+  early_p_b20: {n: 200, reference: val_N10_cfg_g7.5, runs: [val_N13_early_g11, val_N15_early_p0.3_g11, val_N15_early_p0.3_g14, val_N17_early_p0.2_g14, val_N17_early_p0.2_g20]}
+  ib: {n: 200, runs: [val_N25_ib7_g14, val_N25_ib8_g14, val_N25_ib6_g14, val_N25_ib10_g14, val_N25_ib10_g7.5, val_N25_ib7_pooled_g14]}

@@ -13,7 +13,7 @@ prediction and the latents are kept in float32, while the U-Net itself runs in f
 import numpy as np
 import torch
 
-SIGNALS = ("D", "cos", "G", "norm_y", "norm_0")     # order of the last axis of the logged signal array
+from .policies import SIGNALS                        # order of the last axis of the logged signal array
 
 
 def measure(eps_y, eps_0):
@@ -33,7 +33,7 @@ def measure(eps_y, eps_0):
 
 @torch.no_grad()
 def sample(sd, emb, noise, policy, steps, scheduler="ddim", log=True, latent_dtype=torch.float32, items=None,
-           on_step=None):
+           on_step=None, channels_last=True):
     """Denoise a batch of images with one guidance policy.
 
     sd         SD15 object (wtg/sd.py)
@@ -46,6 +46,8 @@ def sample(sd, emb, noise, policy, steps, scheduler="ddim", log=True, latent_dty
     log        also record the signals of fixed schedules (adaptive policies always measure them)
     on_step    optional function (i, x_t, guided prediction, info) called at every step before the update; the demo
                uses it to draw previews while the images are being generated
+    channels_last  memory format of the U-Net input on a GPU; the diffusers pipeline uses the default format (False),
+               which selects other convolution kernels and therefore rounds differently in fp16
     Returns (latents, info): the final latents x_0 and a dictionary with
         nfe      (B,)        U-Net evaluations per image
         weights  (B, N)      guidance weight used at every step
@@ -60,7 +62,7 @@ def sample(sd, emb, noise, policy, steps, scheduler="ddim", log=True, latent_dty
     nfe = np.zeros(B, int)
     weights = np.ones((B, steps))
     signals = np.full((B, steps, len(SIGNALS)), np.nan, dtype=np.float32)
-    channels_last = sd.device.type == "cuda"
+    channels_last = channels_last and sd.device.type == "cuda"
     info = {"nfe": nfe, "weights": weights, "signals": signals, "timesteps": timesteps}       # filled in place below
     for i, t in enumerate(sched.timesteps):
         rows = np.flatnonzero(policy.needs_uncond(i))                     # images that need the second branch

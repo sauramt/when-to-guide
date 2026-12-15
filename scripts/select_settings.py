@@ -52,7 +52,8 @@ if __name__ == "__main__":
     out = json.load(open(target)) if target.exists() else {}              # families can be decided one after the other
     for family in sys.argv[1:] or list(cfg["families"]):
         spec = cfg["families"][family]
-        n, ref = spec["n"], scores(cfg["reference"], spec["n"])
+        reference = spec.get("reference", cfg["reference"])                # the small budget has its own reference
+        n, ref = spec["n"], scores(reference, spec["n"])
         rows = []
         for run in spec["runs"]:
             s = scores(run, n)
@@ -61,7 +62,7 @@ if __name__ == "__main__":
             rows.append({"run": run, "gamma": policy.get("gamma", 1.0), "nfe": s["nfe"], "clip": float(s["clip"].mean()),
                          "pick": float(s["pick"].mean()), "hps": float(s["hps"].mean()), "pick_diff": [d, lo, hi], "policy": policy})
         best = choose(rows, {"clip": float(ref["clip"].mean())}, cfg["clip_margin"])
-        out[family] = {"n": n, "reference": cfg["reference"], "reference_clip": float(ref["clip"].mean()),
+        out[family] = {"n": n, "reference": reference, "reference_clip": float(ref["clip"].mean()),
                        "reference_pick": float(ref["pick"].mean()), "candidates": rows, "chosen": rows[best]["run"]}
         print(f"\n{family} (first {n} validation prompts; CLIP limit {ref['clip'].mean() - cfg['clip_margin']:.2f})")
         for k, r in enumerate(rows):

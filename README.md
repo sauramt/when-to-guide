@@ -84,6 +84,7 @@ configs/    experiment blocks and the prompt split
 scripts/    download_assets.py, check_correctness.py        setup and test against the diffusers pipeline
             generate.py, evaluate.py, run_blocks.sh         images and scores of a block
             replay.py, select_settings.py, make_test_blocks.py   analysis and choice of the settings on validation prompts
+            guidance_shift.py, adaptivity.py                what explains the scores; whether IB-CFG adapts to the prompt
             make_tables.py, make_figures.py, benchmark.py   tables, figures and timings
             export_images.py, compare_images.py             example images; distance to the image of constant CFG
 demo/       app.py (interactive page), make_gallery.py (static page)

@@ -1,0 +1,110 @@
+"""
+guidance_shift.py: how much of the quality of a guidance schedule is explained by how far guidance moves the image?
+
+Write the DDIM update for z = x / sqrt(abar): z' = z + (sigma' - sigma) eps_tilde with eps_tilde = eps(0) + gamma (eps(y) - eps(0)).
+Compared with the conditional prediction alone, guidance moves z in this step by (gamma - 1)(sigma' - sigma)(eps(y) - eps(0)),
+whose root mean square per dimension is (gamma - 1) |sigma' - sigma| sqrt(G) with G = ||eps(y) - eps(0)||^2 / n. The guidance
+shift of an image is the sum over its steps:
+
+    S = sum_i (gamma_i - 1) |sigma_{i+1} - sigma_i| sqrt(G_i)          (measured: every run stores gamma_i and G_i)
+
+It is compared with the mean of gamma_i - 1 over the steps, the quantity that stays constant when the weights of two schedules
+are normalised to the same area (Wang et al., 2024). For both, a saturating curve S0 + A (1 - exp(-x / c)) is fitted to the
+mean scores of the runs. The runs of `new` were scored after the curve had been fitted to the others, so they test it.
+
+Usage
+    python scripts/guidance_shift.py
+Input : results/<id>/{gen.npz, gen.json, scores.npz} of the weight sweep on the validation prompts and, if they exist,
+        of the test runs with 50 U-Net evaluations per image
+Output: results/guidance_shift.json, read by make_tables.py and make_figures.py
+"""
+
+import json
+import sys
+from pathlib import Path
+
+import numpy as np
+import yaml
+from scipy.optimize import curve_fit
+from scipy.stats import spearmanr
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from wtg import paths                                            # noqa: E402
+from wtg.data import load_block                                  # noqa: E402
+from wtg.policies import SIGNALS, noise_levels                   # noqa: E402
+
+SCORES = ("pick", "clip", "hps")
+FITTED = ("cfg", "early", "middle", "late")                               # families of the first sweep, and the unguided runs
+NEW = ("interval", "ib_gamma")                                            # scored after the curve had been fitted
+
+
+def shift(run, n):
+    """Guidance shift S and mean of gamma - 1, per image, for the first n prompts of a run (sample 0)."""
+    with np.load(paths.RESULTS / run / "gen.npz") as g:
+        first = np.flatnonzero(g["s"] == 0)
+        rows = first[np.argsort(g["j"][first], kind="stable")][:n]
+        t, extra = g["timesteps"], g["weights"][rows] - 1                 # gamma_i - 1, zero where guidance is off
+        G = np.nan_to_num(g["signals"][rows][..., SIGNALS.index("G")])    # not logged where only one branch was evaluated
+    move = np.abs(np.diff(noise_levels(t)))                               # |sigma_{i+1} - sigma_i|
+    return (extra * move * np.sqrt(G)).sum(1), extra.mean(1)
+
+
+def row(run, family, n):
+    """Mean scores, guidance shift and mean weight of one run."""
+    info = json.load(open(paths.RESULTS / run / "gen.json", encoding="utf8"))
+    with np.load(paths.RESULTS / run / "scores.npz") as f:
+        first = np.flatnonzero(f["s"] == 0)
+        rows = first[np.argsort(f["j"][first], kind="stable")][:n]
+        means = {k: float(f[k][rows].mean()) for k in SCORES}
+    assert len(rows) == n, f"{run}: {len(rows)} of {n} prompts"
+    S, area = shift(run, n)
+    return {"run": run, "family": family, "gamma": info["policy"].get("gamma", 1.0), "steps": info["steps"],
+            "shift": float(S.mean()), "mean_weight": float(area.mean()), **means}
+
+
+def curve(x, low, gain, scale):
+    return low + gain * (1 - np.exp(-x / scale))
+
+
+def analyse(rows, new=()):
+    """Rank correlations over all runs; curves fitted to `rows` and their errors on these and on the new runs."""
+    out = {"runs": [*rows, *new], "n_fitted": len(rows)}
+    for x in ("shift", "mean_weight"):
+        every = np.array([r[x] for r in (*rows, *new)])
+        a, b = (np.array([r[x] for r in part]) for part in (rows, new))
+        for k in SCORES:
+            y = np.array([r[k] for r in (*rows, *new)])
+            fit = {"spearman": float(spearmanr(every, y)[0])}
+            p, _ = curve_fit(curve, a, y[:len(a)], p0=(y[:len(a)].min(), np.ptp(y[:len(a)]), a.max() / 4), maxfev=50_000)
+            fit |= {"low": float(p[0]), "gain": float(p[1]), "scale": float(p[2]), "residual_sd": float(np.std(y[:len(a)] - curve(a, *p)))}
+            if len(b):
+                fit["new_error_mean"] = float(np.mean(y[len(a):] - curve(b, *p)))
+                fit["new_error_rms"] = float(np.sqrt(np.mean((y[len(a):] - curve(b, *p)) ** 2)))
+            out[f"{x}:{k}"] = fit
+    return out
+
+
+def show(name, r):
+    """Print the comparison of the two explanations."""
+    print(f"\n{name}: {len(r['runs'])} runs ({r['n_fitted']} fitted)")
+    for k in SCORES:
+        for x, label in (("mean_weight", "mean weight"), ("shift", "guidance shift")):
+            f = r[f"{x}:{k}"]
+            tail = f"  new runs: mean error {f['new_error_mean']:+.3f}, rms {f['new_error_rms']:.3f}" if "new_error_rms" in f else ""
+            print(f"  {k:4s} against {label:14s}: Spearman {f['spearman']:.3f}  residual sd {f['residual_sd']:.3f}{tail}")
+
+
+if __name__ == "__main__":
+    families = yaml.safe_load(open(paths.CONFIGS / "selection.yaml", encoding="utf8"))["families"]
+    scored = lambda run: (paths.RESULTS / run / "scores.npz").exists()
+    sweep = lambda names: [row(r, {"ib_gamma": "ib"}.get(f, f), 100) for f in names for r in families[f]["runs"] if scored(r)]
+    out = {"val": analyse([row("val_N25_none", "none", 100), *sweep(FITTED)], sweep(NEW))}
+    show("validation prompts", out["val"])
+
+    specs = {s["id"]: s for b in ("test_main.yaml", "test_tradeoff.yaml", "test_schedules.yaml") if (paths.CONFIGS / b).exists()
+             for s in load_block(paths.CONFIGS / b)}
+    test = [s for s in specs.values() if scored(s["id"]) and (s["budget"] == 50 or s["family"] == "none") and s["family"] != "default"]
+    if len(test) >= 8:
+        out["test"] = analyse([row(s["id"], s["family"], 500) for s in test])
+        show("test prompts, 50 U-Net evaluations per image", out["test"])
+    json.dump(out, open(paths.RESULTS / "guidance_shift.json", "w"), indent=1)

@@ -1,0 +1,13 @@
+# The small budget: about 20 U-Net evaluations per image, where every additional step still counts. Constant CFG gets its own weight
+# here, and the early window its length and weight: shorter windows with a larger weight keep the total shift that guidance causes
+# (scripts/guidance_shift.py) and leave more evaluations for steps. 200 validation prompts.
+defaults: {split: val, n: 200, scheduler: ddim}
+runs:
+  - {id: val_N10_cfg_g7.5,       steps: 10, policy: {policy: cfg, gamma: 7.5}}
+  - {id: val_N13_early_g11,      steps: 13, policy: {policy: window, pos: early, gamma: 11, p: 0.5}}
+  - {id: val_N15_early_p0.3_g14, steps: 15, policy: {policy: window, pos: early, gamma: 14, p: 0.3}}
+  - {id: val_N15_early_p0.3_g11, steps: 15, policy: {policy: window, pos: early, gamma: 11, p: 0.3}}
+  - {id: val_N17_early_p0.2_g14, steps: 17, policy: {policy: window, pos: early, gamma: 14, p: 0.2}}
+  - {id: val_N17_early_p0.2_g20, steps: 17, policy: {policy: window, pos: early, gamma: 20, p: 0.2}}
+  - {id: val_N10_cfg_g5,         steps: 10, policy: {policy: cfg, gamma: 5}}
+  - {id: val_N10_cfg_g11,        steps: 10, policy: {policy: cfg, gamma: 11}}

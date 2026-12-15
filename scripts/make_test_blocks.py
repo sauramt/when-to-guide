@@ -12,6 +12,7 @@ Equal budgets of B = 20, 38 and 50 U-Net evaluations per image
 
 Output
     configs/test_main.yaml      first 500 test prompts: every policy at the three budgets, references and the control
+    configs/test_steps.yaml     constant CFG with as many steps as the half windows have (N = 13 and 33; N = 25 is in test_main)
     configs/test_extended.yaml  the B = 50 policies on all 1,000 test prompts
     configs/test_tradeoff.yaml  other guidance weights at B = 50: the trade-off between realism and preference
     configs/test_dpm.yaml       every policy at B = 20 with DPM-Solver++(2M)
@@ -118,41 +119,64 @@ def cost_per_step(chosen):
 if __name__ == "__main__":
     sel = json.load(open(paths.RESULTS / "selection.json"))
     setting = {f: next(c["policy"] for c in s["candidates"] if c["run"] == s["chosen"]) for f, s in sel.items()}
-    ours = [f for f in OURS if f in setting]
-    if "early_p" in ours and setting["early_p"] == setting["early"]:      # the tuned length is the default one: nothing to add
-        ours.remove("early_p")
+
+    def key(family, budget):
+        """Name of the choice that holds at a budget: the small budget has its own for some families (<family>_b20)."""
+        return f"{family}_b{budget}" if f"{family}_b{budget}" in setting else family
 
     def at(family, budget, **extra):
         """The policy of a family at a budget."""
-        policy = setting[family]
+        policy, chosen = setting[key(family, budget)], sel[key(family, budget)]["chosen"]
         steps = (fixed_steps(policy, budget, extra.get("scheduler", "ddim")) if policy["policy"] != "ib"
-                 else adaptive_steps(sel[family]["chosen"], budget))
+                 else adaptive_steps(chosen, budget))
         return run(family, budget, steps, policy, **extra)
+
+    def families(budget):
+        """All families at a budget; the early window of tuned length only where it differs from the one with p = 0.5."""
+        same = "early_p" in setting and setting[key("early_p", budget)] == setting[key("early", budget)]
+        return [f for f in (*FIXED, *OURS) if f in setting and not (f == "early_p" and same)]
+
+    ours = [f for f in families(50) if f in OURS]
 
     default = {"policy": "cfg", "gamma": 7.5}                              # what most users of SD 1.5 run
     ib = run("ib", 50, 25, setting["ib"])
     main50 = [*(at(f, 50) for f in FIXED), *(at(f, 50) for f in ours), ib, run("default", 50, 25, default)]
     main = [*main50]
     for b in BUDGETS[1:]:
-        main += [at(f, b) for f in (*FIXED, *ours)]
+        main += [at(f, b) for f in families(b)]
+    if setting[key("cfg", 20)] != default:                                # constant CFG with another weight at the small budget
+        main.append(run("default", 20, 10, default))
     main += [run("none", 25, 25, {"policy": "none"}), run("none", 50, 50, {"policy": "none"})]
-    shuffled = {"policy": "given_onset", "gamma": setting["ib"]["gamma"], "source": ib["id"], "shuffle": True}
-    main.append({**run("ib_shuffled", 50, 25, shuffled), "id": ib["id"] + "_shuffled"})
+    # Control for the value of adapting to the prompt (scripts/adaptivity.py): IB-CFG at log beta* = 7, where the switch-on steps are
+    # spread over the trajectory, and the same switch-on steps given to other prompts. With thresholds that most prompts pass at
+    # the first step there would be almost nothing to shuffle.
+    late = ib if setting["ib_gamma"] == setting["ib"] else run("ib_late", 50, 25, setting["ib_gamma"])
+    shuffled = {"policy": "given_onset", "gamma": late["policy"]["gamma"], "source": late["id"], "shuffle": True}
+    main += [late, {**run("ib_shuffled", 50, 25, shuffled), "id": late["id"] + "_shuffled"}]
     write("test_main.yaml", ["Test experiments on the first 500 test prompts (j = 200 .. 699)."],
           {"split": "test", "n": 500, "scheduler": "ddim"}, main)
 
-    control = [r for r in main if r["family"] == "ib_shuffled" or (r["family"], r["budget"]) == ("none", 50)]
+    pairs = [(b, at("early", b)["steps"]) for b in BUDGETS]
+    if "early_p" in families(20):                                         # the same question for the tuned window at the small budget
+        pairs.append((20, at("early_p", 20)["steps"]))
+    have = {at("cfg", b)["id"] for b in BUDGETS}                          # some of these runs are constant CFG at another budget
+    longer = [r for r in (run("cfg", 2 * N, N, setting[key("cfg", b)]) for b, N in pairs) if r["id"] not in have]
+    write("test_steps.yaml", ["Constant CFG with the number of steps of the half windows, at a higher cost. Compared with constant CFG at the budget it gives",
+                              "the value of the extra steps, and compared with the windows the price of guiding only half of them."],
+          {"split": "test", "n": 500, "scheduler": "ddim"}, longer)
+
+    unguided = [r for r in main if (r["family"], r["budget"]) == ("none", 50)]
     write("test_extended.yaml", ["Test experiments at 50 U-Net evaluations per image on all 1,000 test prompts. The run ids are those of",
                                  "test_main.yaml, so its 500 images per policy are reused and 500 are added."],
-          {"split": "test", "n": 1000, "scheduler": "ddim"}, main50 + control)
-    other = {"cfg": (5, 11), "early": (5, 7.5), "interval": (5, 7.5, 11), "middle": (7.5,)}                 # next to the chosen weight
+          {"split": "test", "n": 1000, "scheduler": "ddim"}, main50 + unguided)
+    other = {"cfg": (5, 11, 14), "early": (5, 7.5), "interval": (5, 7.5, 11), "middle": (7.5,)}             # next to the chosen weight
     write("test_tradeoff.yaml", ["Guidance weights next to the chosen ones, at 50 U-Net evaluations per image: they trace the trade-off between the",
                                  "distance to real images (KID) and the preference and alignment scores. Not used for any choice."],
           {"split": "test", "n": 500, "scheduler": "ddim"},
           [run(f, 50, fixed_steps(setting[f], 50, "ddim"), {**setting[f], "gamma": g}) for f, weights in other.items() for g in weights
            if g != setting[f]["gamma"]])
     write("test_dpm.yaml", ["Robustness check: the policies at 20 U-Net evaluations per image with DPM-Solver++(2M) instead of DDIM."],
-          {"split": "test", "n": 500}, [at(f, 20, scheduler="dpm") for f in (*FIXED, *ours)])
+          {"split": "test", "n": 500}, [at(f, 20, scheduler="dpm") for f in families(20)])
     write("test_schedules.yaml", ["Increasing guidance weights (Muse, MDT, Wang et al.) with the same mean weight as the tuned constant CFG."],
           {"split": "test", "n": 500, "scheduler": "ddim"},
           [run(f, 50, 25, {"policy": f, "gamma": setting["cfg"]["gamma"]}) for f in ("linear", "cosine")])
@@ -162,13 +186,14 @@ if __name__ == "__main__":
     timing = [run("none", 25, 25, {"policy": "none"}), at("cfg", 50), at("early", 38), at("early", 50), ib, *(at(f, 50) for f in ours)]
     write("timing.yaml", ["Policies to time on an idle GPU: python scripts/benchmark.py configs/timing.yaml"], {"split": "val"}, timing)
 
-    demo = [at(f, b, prefix="demo") for b in (20, 50) for f in (*FIXED, *ours)]
+    demo = [at(f, b, prefix="demo") for b in (20, 50) for f in families(b)]
     demo.append(run("none", 25, 25, {"policy": "none"}, prefix="demo"))
     write("demo.yaml", ["Images of the static gallery (demo/make_gallery.py): the example prompts of demo/app.py."],
           {"split": "spare", "prompts": EXAMPLES, "scheduler": "ddim"}, demo)
 
     # The chosen settings, for the demo and for readers of the repository.
     table = {f: {"policy": setting[f], "cost_per_step": cost_per_step(sel[f]["chosen"])} for f in (*FIXED, "ib", *ours)}
+    table |= {f: {"policy": setting[f], "cost_per_step": cost_per_step(sel[f]["chosen"])} for f in setting if f.endswith("_b20")}
     table["none"] = {"policy": {"policy": "none"}, "cost_per_step": 1.0}
     text = "# Settings chosen on the validation prompts (scripts/select_settings.py); cost_per_step = U-Net evaluations per step.\n"
     text += "".join(f"{f}: {yaml.safe_dump(v, default_flow_style=True, sort_keys=False, width=10_000).strip()}\n" for f, v in table.items())

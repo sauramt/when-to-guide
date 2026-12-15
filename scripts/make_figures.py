@@ -153,7 +153,8 @@ def gamma():
 # ----------------------------------------------------------------------------------------------
 def frontier(n=500):
     """Scores against the measured U-Net evaluations per image; one curve per policy over the three budgets."""
-    specs = [s for s in load_block(paths.CONFIGS / "test_main.yaml") if (paths.RESULTS / s["id"] / "metrics.json").exists()]
+    specs = [s for b in ("test_main.yaml", "test_steps.yaml") if (paths.CONFIGS / b).exists() for s in load_block(paths.CONFIGS / b)
+             if (paths.RESULTS / s["id"] / "metrics.json").exists()]       # test_steps: constant CFG at 26 and 66 evaluations
     runs = [(s["family"], Run(s, n)) for s in specs]
     fig, ax = plt.subplots(1, 3, figsize=(6.6, 2.35), constrained_layout=True)
     for a, (key, title) in zip(ax, (("pick", "(a) PickScore"), ("hps", "(b) HPSv2.1"), ("clip", "(c) CLIP score"))):
@@ -167,11 +168,62 @@ def frontier(n=500):
             if g == "ib":
                 a.plot(r.nfe, r.score[key].mean(), color="white", marker="v", mec=FAMILY["ib"][1], mew=1.3, ls="none",
                        label="IB-CFG (published)", zorder=5)
-        a.set(title=title, xlabel="U-Net evaluations per image", xticks=[20, 38, 50])
+        a.set(title=title, xlabel="U-Net evaluations per image", xticks=[20, 38, 50, 66])
         a.margins(x=0.08, y=0.1)
     handles, labels = ax[0].get_legend_handles_labels()
     fig.legend(handles, labels, loc="outside lower center", ncols=4, columnspacing=1.4, handlelength=1.8)
     save(fig, "frontier")
+
+
+# ----------------------------------------------------------------------------------------------
+# One quantity that explains the scores of all schedules: the guidance shift
+# ----------------------------------------------------------------------------------------------
+def shift(part="val"):
+    """Scores of all runs against their mean guidance weight and against their guidance shift (scripts/guidance_shift.py)."""
+    r = load("guidance_shift.json")[part]
+    panels = (("mean_weight", "pick", "(a) mean weight", "mean of γ − 1 over the steps", "PickScore"),
+              ("shift", "pick", "(b) guidance shift", "guidance shift S", "PickScore"),
+              ("shift", "hps", "(c) guidance shift", "guidance shift S", "HPSv2.1"))
+    fig, ax = plt.subplots(1, 3, figsize=(6.6, 2.35), constrained_layout=True)
+    for a, (x, y, title, xlabel, ylabel) in zip(ax, panels):
+        fit = r[f"{x}:{y}"]
+        grid = np.linspace(0, max(p[x] for p in r["runs"]) * 1.03, 200)
+        a.plot(grid, fit["low"] + fit["gain"] * (1 - np.exp(-grid / fit["scale"])), color=AXIS, lw=2.2, zorder=1)
+        for m, p in enumerate(r["runs"]):
+            label, colour, marker = {**FAMILY, "none": ("no guidance", SOFT, "o")}.get(p["family"], (p["family"], INK, "."))
+            seen = m < r["n_fitted"]                                      # open markers: scored after the curve was fitted
+            a.plot(p[x], p[y], ls="none", marker=marker, ms=marker_size(marker), color=colour, mfc=colour if seen else "white",
+                   mec="white" if seen else colour, mew=0.8 if seen else 1.3, label=label, zorder=3)
+        a.text(0.97, 0.05, f"rank correlation {fit['spearman']:.3f}", transform=a.transAxes, ha="right", fontsize=7, color=INK)
+        a.set(title=title, xlabel=xlabel, ylabel=ylabel)
+    found = dict(zip(*ax[0].get_legend_handles_labels()[::-1]))           # one entry per family
+    fig.legend(found.values(), found.keys(), loc="outside lower center", ncols=len(found), columnspacing=1.1, handletextpad=0.2)
+    save(fig, "shift" if part == "val" else f"shift_{part}")
+
+
+# ----------------------------------------------------------------------------------------------
+# The price of a late switch-on, for the prompts chosen by IB-CFG and for random prompts
+# ----------------------------------------------------------------------------------------------
+def adaptivity(part=None):
+    """PickScore lost against constant CFG by switch-on step: prompts chosen by the rule, and the same steps for random prompts."""
+    r = load("adaptivity.json")
+    part = part or next((k for k in ("test-7", "val-7-14", *r) if k in r), None)
+    v = r[part]
+    fig, a = plt.subplots(figsize=(3.3, 2.3), constrained_layout=True)
+    a.axhline(0, color=AXIS, lw=0.8)
+    for kind, label, colour, off, filled in (("rule", "IB-CFG", FAMILY["ib"][1], -0.1, True), ("shuffled", "same steps, random prompts", SOFT, 0.1, False)):
+        bins = [(m, b) for m, b in enumerate(v.get(kind, [])) if "pick" in b]
+        if not bins:
+            continue
+        x = np.array([m for m, _ in bins]) + off
+        y, lo, hi = np.array([b["pick"] for _, b in bins]).T
+        a.errorbar(x, y, [y - lo, hi - y], color=colour, marker="v" if filled else "o", mfc=colour if filled else "white", mec=colour if not filled else "white",
+                   mew=0.8 if filled else 1.3, lw=1.2, elinewidth=1.2, label=label)
+    ranges = [(b["from"], b["to"]) for b in v["rule"]]
+    a.set_xticks(range(len(ranges)), ["0" if hi == 0 else f"{lo}\u2013{hi}" if hi < 25 else f"{lo}+ or never" for lo, hi in ranges])
+    a.set(xlabel="step at which guidance is switched on (of 25)", ylabel="\u0394 PickScore vs constant CFG")
+    a.legend(loc="lower left")
+    save(fig, "adaptivity")
 
 
 # ----------------------------------------------------------------------------------------------
@@ -269,6 +321,7 @@ def examples(prompts=(205, 210, 216, 219), families=("cfg", "early", "middle", "
 
 
 FIGURES = {"signals": (signals, ["replay.json"]), "cosine": (cosine, ["replay.json"]), "gamma": (gamma, ["selection.json"]),
+           "shift": (shift, ["guidance_shift.json"]), "adaptivity": (adaptivity, ["adaptivity.json"]),
            "schedules": (schedules, ["selection.json"]), "frontier": (frontier, ["selection.json"]), "tradeoff": (tradeoff, ["selection.json"]), "examples": (examples, ["selection.json"])}
 
 if __name__ == "__main__":

@@ -6,7 +6,7 @@ Usage
 Input : configs/test_*.yaml (which run belongs to which policy and budget) and, for every run,
         results/<id>/{metrics.json, gen.json, gen.npz, scores.npz, kid.npz}; results/selection.json, timing.json
 Output: $WTG_OUT/tables/
-    main.tex, frontier{20,38}.tex, samesteps.tex, dpm.tex, selection.tex    LaTeX tables (booktabs) for the report
+    main.tex (the policies with the most prompts), main500.tex (all, first 500 prompts), frontier{20,38}.tex, samesteps.tex, dpm.tex, selection.tex, decomposition.tex    LaTeX tables (booktabs)
     numbers.tex                                       \\num{key} macros for the text, so no number is typed by hand
     results.csv                                       one row per run with all metrics and paired differences
     summary.md                                        the same tables in Markdown, for reading
@@ -30,9 +30,9 @@ from wtg.data import load_block                                  # noqa: E402
 from wtg.stats import paired_ci                                  # noqa: E402
 
 OUT = paths.OUT / "tables"
-BLOCKS = ("test_main.yaml", "test_tradeoff.yaml", "test_extended.yaml", "test_dpm.yaml", "test_schedules.yaml", "test_diversity.yaml")
+BLOCKS = ("test_main.yaml", "test_steps.yaml", "test_tradeoff.yaml", "test_extended.yaml", "test_dpm.yaml", "test_schedules.yaml", "test_diversity.yaml")
 NAMES = {"none": "no guidance", "cfg": "constant CFG", "default": r"constant CFG, default $\gamma$", "linear": "linear schedule", "cosine": "cosine schedule", "early": "early window",
-         "middle": "middle window", "late": "late window", "interval": "published interval", "ib": "IB-CFG (published)", "ib_shuffled": "IB-CFG, shuffled onsets",
+         "middle": "middle window", "late": "late window", "interval": "published interval", "ib": "IB-CFG (published)", "ib_late": r"IB-CFG, $\log\beta^* = 7$", "ib_shuffled": r"IB-CFG, $\log\beta^* = 7$, shuffled",
          "ib_cheap": "IB-CFG, reduced cost (ours)", "early_p": "early window, tuned length", "stop": "shift stop (ours)"}
 ORDER = list(NAMES)
 PER_IMAGE = ("clip", "pick", "hps")                                       # higher is better; KID: lower is better
@@ -180,6 +180,43 @@ def selection_table(sel):
     return "\n".join(lines + [r"\end{tabular}"]) + "\n"
 
 
+def decomposition(specs, families=("early", "middle", "late"), n=500):
+    """Where the difference between a half window and constant CFG at the same compute comes from.
+
+    S(window, Nw) - S(constant, Nc) = [S(constant, Nw) - S(constant, Nc)]  value of the extra steps
+                                    + [S(window, Nw) - S(constant, Nw)]    price of guiding only half of the steps
+    Nc and Nw are the numbers of steps that the two policies can afford. Both terms are paired differences over the same
+    prompts, so they add up exactly. Returns the LaTeX table of PickScore differences, its Markdown version and the macros.
+    """
+    specs = [s for s in specs if available(s)]
+    constant = {s["steps"]: Run(s, n) for s in specs if s["family"] == "cfg"}
+    rows, macros = [], {}
+    groups = [(20, families, ""), (20, ("early_p",), "p"), (38, families, ""), (50, families, "")]         # early_p: the tuned window, alone
+    for b, group, suffix in groups:
+        window = {"early" if s["family"] == "early_p" else s["family"]: Run(s, n) for s in specs if s["budget"] == b and s["family"] in group}
+        ref = next((r for r in constant.values() if r.spec["budget"] == b), None)
+        Nw = {r.spec["steps"] for r in window.values()}
+        if ref is None or len(Nw) != 1 or min(Nw) not in constant:        # a run is still missing
+            continue
+        same = constant[min(Nw)]
+        parts = {"steps": same.versus(ref)} | {f"{f}-price": r.versus(same) for f, r in window.items()} | {f"{f}-net": r.versus(ref) for f, r in window.items()}
+        for part, d in parts.items():
+            for k, digits in (("pick", 3), ("hps", 2), ("clip", 2)):
+                x, lo, hi = d[k]
+                macros |= {f"dec-{b}{suffix}-{part}-{k}": f"{x:+.{digits}f}", f"dec-{b}{suffix}-{part}-{k}-ci": f"[{lo:+.{digits}f}, {hi:+.{digits}f}]"}
+        cell = lambda part: "--" if part not in parts else f"${parts[part]['pick'][0]:+.3f}$" + mark(parts[part]["pick"], +1)
+        rows.append([str(b), rf"${ref.spec['steps']} \to {same.spec['steps']}$", cell("steps")] + [cell(f"{f}-{p}") for p in ("price", "net") for f in families])
+    head = ["$B$", "$N$", "steps"] + 2 * list(families)
+    tex = "\n".join([r"\begin{tabular}{@{}rcr" + "r" * 6 + "@{}}", r"\toprule",
+                     r"& & extra & \multicolumn{3}{c}{guiding only half of them} & \multicolumn{3}{c}{sum: window $-$ constant CFG} \\",
+                     r"\cmidrule(lr){4-6}\cmidrule(l){7-9}", " & ".join(head) + r" \\", r"\midrule"]
+                    + [" & ".join(r) + r" \\" for r in rows] + [r"\bottomrule", r"\end{tabular}"]) + "\n"
+    clean = lambda s: s.replace(r"$^{\uparrow}$", " (+)").replace(r"$^{\downarrow}$", " (-)").replace(r"\to", "->").replace("$", "")
+    heads = ["B", "N", "extra steps"] + [f"half guided: {f}" for f in families] + [f"sum: {f}" for f in families]
+    md = "\n".join(["| " + " | ".join(heads) + " |", "|" + "---|" * len(heads)] + ["| " + " | ".join(clean(c) for c in r) + " |" for r in rows])
+    return (tex, md, macros) if rows else (None, None, {})
+
+
 def replay_macros(r):
     """Numbers of the analysis of the logged signals (scripts/replay.py), for the text."""
     pct = lambda x: f"{100 * x:.0f}"
@@ -206,6 +243,44 @@ def replay_macros(r):
     return m
 
 
+def adaptivity_macros(r):
+    """Numbers of scripts/adaptivity.py: adapt-<part>-<rule|shuffled>-<bin>, totals and the difference rule - shuffled."""
+    m = {}
+    for part, v in r.items():
+        m[f"adapt-{part}-n"], m[f"adapt-{part}-atzero"] = str(v["n"]), f"{100 * v['at_zero']:.0f}"
+        for kind in ("rule", "shuffled"):
+            for b in v.get(kind, []):
+                name = f"adapt-{part}-{kind}-{b['from']}"                 # a range is named after its first step
+                m[f"{name}-n"] = str(b["n"])
+                if "pick" in b:
+                    m |= {name: f"{b['pick'][0]:+.2f}", f"{name}-ci": f"[{b['pick'][1]:+.2f}, {b['pick'][2]:+.2f}]"}
+            if f"{kind}_total" in v:
+                x, lo, hi = v[f"{kind}_total"]["pick"]
+                m |= {f"adapt-{part}-{kind}-all": f"{x:+.3f}", f"adapt-{part}-{kind}-all-ci": f"[{lo:+.3f}, {hi:+.3f}]"}
+                if v[f"{kind}_correlation"]["pick"] is not None:
+                    m[f"adapt-{part}-{kind}-corr"] = f"{v[f'{kind}_correlation']['pick']:.2f}"
+        if "rule_minus_shuffled" in v:
+            for k, digits in (("pick", 3), ("hps", 2), ("clip", 2)):
+                x, lo, hi = v["rule_minus_shuffled"][k]
+                m |= {f"adapt-{part}-diff-{k}": f"{x:+.{digits}f}", f"adapt-{part}-diff-{k}-ci": f"[{lo:+.{digits}f}, {hi:+.{digits}f}]"}
+    return m
+
+
+def shift_macros(r):
+    """Numbers of scripts/guidance_shift.py for the text: shift-<part>-<x>-<score>-<value>, x = S or weight."""
+    m = {}
+    for part, v in r.items():
+        m |= {f"shift-{part}-runs": str(len(v["runs"])), f"shift-{part}-fitted": str(v["n_fitted"])}
+        for x, name in (("shift", "S"), ("mean_weight", "weight")):
+            for k, digits in (("pick", 3), ("hps", 2), ("clip", 2)):
+                f, key = v[f"{x}:{k}"], f"shift-{part}-{name}-{k}"
+                m |= {f"{key}-rho": f"{f['spearman']:.3f}", f"{key}-sd": f"{f['residual_sd']:.{digits}f}", f"{key}-scale": f"{f['scale']:.2f}"}
+                if "new_error_rms" in f:
+                    m |= {f"{key}-newrms": f"{f['new_error_rms']:.{digits}f}", f"{key}-newmean": f"{f['new_error_mean']:+.{digits}f}"}
+        m |= {f"shift-{part}-{p['run'].split('_', 2)[-1]}": f"{p['shift']:.2f}" for p in v["runs"]}       # e.g. shift-val-cfg_g7.5
+    return m
+
+
 if __name__ == "__main__":
     OUT.mkdir(parents=True, exist_ok=True)
     specs = [r for b in BLOCKS if (paths.CONFIGS / b).exists() for r in load_block(paths.CONFIGS / b)]
@@ -219,7 +294,10 @@ if __name__ == "__main__":
     main = [s for s in ddim if s["budget"] == 50]
     none25 = [s for s in main if s["family"] == "none" and s["steps"] == 25]
     main = [s for s in main if s not in none25]
-    tables["main"] = (rows_of(main), columns("policy", "N", "gamma", "C", "clip", "pick", "hps", "kid", "fid", "lpips"))
+    rows = rows_of(main)
+    full = max((r.n for _, r, _ in rows), default=0)                      # 1,000 prompts once the extended block is complete
+    tables["main"] = ([x for x in rows if x[1].n == full], columns("policy", "N", "gamma", "C", "clip", "pick", "hps", "kid", "fid", "lpips"))
+    tables["main500"] = (rows_of(main, n=500), columns("policy", "N", "gamma", "C", "clip", "pick", "hps", "kid"))
     # Frontier: the smaller budgets, each against constant CFG at the same budget.
     for b in (20, 38):
         tables[f"frontier{b}"] = (rows_of([s for s in ddim if s["budget"] == b]), columns("policy", "N", "gamma", "C", "clip", "pick", "hps", "kid"))
@@ -249,9 +327,20 @@ if __name__ == "__main__":
                 row |= {f"d_{k}": x, f"d_{k}_lo": lo, f"d_{k}_hi": hi}
             csv_rows.append(row)
 
+    dec_tex, dec_md, dec_macros = decomposition(ddim)
+    if dec_tex:
+        (OUT / "decomposition.tex").write_text(dec_tex, encoding="utf8", newline="\n")
+        macros |= dec_macros
+
     replay = read_json(paths.RESULTS / "replay.json")
     if replay:
         macros |= replay_macros(replay)
+    adapt = read_json(paths.RESULTS / "adaptivity.json")
+    if adapt:
+        macros |= adaptivity_macros(adapt)
+    moved = read_json(paths.RESULTS / "guidance_shift.json")
+    if moved:
+        macros |= shift_macros(moved)
     sel = read_json(paths.RESULTS / "selection.json")
     if sel:
         (OUT / "selection.tex").write_text(selection_table(sel), encoding="utf8", newline="\n")
@@ -270,6 +359,8 @@ if __name__ == "__main__":
             w.writeheader()
             w.writerows(csv_rows)
     md = "\n\n".join(f"### {name} (n = {rows[0][1].n} prompts)\n\n{markdown(rows, cols)}" for name, (rows, cols) in tables.items() if rows)
+    if dec_md:
+        md += f"\n\n### decomposition of the PickScore difference between the half windows and constant CFG (n = 500)\n\n{dec_md}"
     md += "\n\n(+) / (-): significantly better / worse than constant CFG with the same budget (paired 95 % interval excludes zero).\n"
     (OUT / "summary.md").write_text(md, encoding="utf8", newline="\n")
     print(md)

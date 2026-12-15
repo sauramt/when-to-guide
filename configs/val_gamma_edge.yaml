@@ -1,0 +1,6 @@
+# One more guidance weight for the families whose best weight in val_gamma.yaml was the largest of the grid (gamma = 14): middle
+# and late windows. Without it the comparison would handicap them. Same prompts and budget as val_gamma.yaml.
+defaults: {split: val, n: 100, scheduler: ddim}
+runs:
+  - {id: val_N33_middle_g20, steps: 33, policy: {policy: window, gamma: 20, pos: middle, p: 0.5}}
+  - {id: val_N33_late_g20,   steps: 33, policy: {policy: window, gamma: 20, pos: late, p: 0.5}}
