@@ -1,0 +1,194 @@
+"""
+policies.py: guidance policies, i.e. which denoising steps use classifier-free guidance (CFG), and how much.
+
+Notation (course deck 06 p. 66; step i = 0 is pure noise, i = N - 1 is the last step, timestep t_i decreases)
+    eps_i(y)   U-Net noise prediction with the prompt y             (the conditional branch, always evaluated)
+    eps_i(0)   U-Net noise prediction with the empty prompt         (the unconditional branch, costs a second pass)
+    guided     eps_i = eps_i(0) + gamma_i * (eps_i(y) - eps_i(0))
+gamma_i = 1 is the conditional prediction alone, so the second pass is not needed: a policy saves compute exactly where
+gamma_i = 1 is known before the U-Net is called. The cost of an image is C = sum_i (1 + u_i) U-Net evaluations, where
+u_i = 1 if the unconditional branch was evaluated at step i.
+
+A policy answers two questions for every image of a batch, at every step:
+    needs_uncond(i)         before the U-Net call: which images need the unconditional branch?
+    weights(i, rows, sig)   after it: the guidance weight of those images, possibly decided from the per-step signals
+Signals of an image at a step where both branches are known (n = 16,384 latent dimensions):
+    D = (|eps(y)|^2 - |eps(0)|^2) / n       the guidance-gain statistic of IB-CFG
+    cos = <eps(y), eps(0)> / (|eps(y)| |eps(0)|)   the similarity used by Adaptive Guidance
+    G = |eps(y) - eps(0)|^2 / n             squared size of the guidance direction
+
+Policies
+    Schedule        a weight per step fixed in advance: no guidance (P0), constant CFG (P1), increasing schedules
+                    (P2 linear, P3 cosine), early / middle / late windows (W), windows in timestep space (P8)
+    AdaptivePolicy  guidance switches on when D crosses a threshold (IB-CFG, Gao et al., NeurIPS 2026: P5), optionally
+                    probing the unconditional branch only every k-th step before that (P6) and switching guidance off
+                    again with a stop rule (P7). With no onset rule and a cosine stop it is Adaptive Guidance.
+"""
+
+import math
+
+import numpy as np
+
+
+# ----------------------------------------------------------------------------------------------
+# Fixed schedules
+# ----------------------------------------------------------------------------------------------
+class Schedule:
+    """A guidance weight per step, the same for every image and known before sampling starts."""
+
+    adaptive = False                          # no decision depends on the predictions, so nothing has to be measured
+
+    def __init__(self, weights, observe=False):
+        self.fn = weights                     # function (N, timesteps) -> array of N weights
+        self.observe = observe                # evaluate both branches at every step, only to log the signals
+
+    def start(self, batch, timesteps):
+        """Prepare for one batch: `timesteps` is the decreasing array t_0 > t_1 > ... of the sampler."""
+        self.batch = batch
+        self.w = np.asarray(self.fn(len(timesteps), np.asarray(timesteps)), dtype=float)
+        assert self.w.shape == (len(timesteps),)
+
+    def needs_uncond(self, i):
+        # gamma = 1 needs the conditional branch only
+        return np.full(self.batch, self.observe or self.w[i] != 1.0)
+
+    def weights(self, i, rows, sig):
+        return np.full(len(rows), self.w[i])
+
+
+def constant(gamma, observe=False):
+    """P0 (gamma = 1, no guidance) and P1 (constant CFG)."""
+    return Schedule(lambda N, t: np.full(N, gamma), observe)
+
+
+def linear(gamma):
+    """P2: gamma_i - 1 grows linearly from 0, with the same mean over the steps as constant CFG.
+
+    Muse-style schedule (deck 06 p. 72), normalised like Wang et al. (TMLR 2024), who divide every schedule by its
+    area. Their guidance weight is our gamma - 1, hence the normalisation acts on gamma - 1.
+    """
+    return Schedule(lambda N, t: 1 + 2 * (gamma - 1) * np.arange(N) / (N - 1))
+
+
+def cosine(gamma):
+    """P3: gamma_i - 1 grows as 1 - cos(pi x), x in [0, 1], with the same mean as constant CFG (MDT's power-cosine
+    schedule with s = 1, the normalised "cosine" of Wang et al.)."""
+    return Schedule(lambda N, t: 1 + (gamma - 1) * (1 - np.cos(np.pi * np.arange(N) / (N - 1))))
+
+
+def n_guided(N, p):
+    """Number of guided steps of a window that covers the fraction p of N steps: p * N rounded half up."""
+    return int(math.floor(p * N + 0.5))
+
+
+def window(gamma, pos, p):
+    """W(pos, p): weight gamma on one block of consecutive steps that covers a fraction p of the trajectory, gamma = 1
+    elsewhere. pos = "early" (from pure noise), "middle" (centred) or "late" (up to the last step). Cost N (1 + p)."""
+    def weights(N, t):
+        g = n_guided(N, p)
+        first = {"early": 0, "middle": (N - g) // 2, "late": N - g}[pos]
+        w = np.ones(N)
+        w[first:first + g] = gamma
+        return w
+    return Schedule(weights)
+
+
+def timestep_window(gamma, t_on, t_off):
+    """P8: weight gamma on the steps with t_off < t <= t_on, gamma = 1 elsewhere. Storing the window as timesteps
+    (equivalently, noise levels) lets it be calibrated at one number of steps and used at another."""
+    return Schedule(lambda N, t: np.where((t <= t_on) & (t > t_off), gamma, 1.0))
+
+
+# ----------------------------------------------------------------------------------------------
+# Adaptive policies
+# ----------------------------------------------------------------------------------------------
+class AdaptivePolicy:
+    """Guidance whose start, and optionally whose end, is decided per image from the two predictions.
+
+    Every image is in one of three states: waiting (gamma = 1, not guided yet), on (gamma), off (stopped for good).
+
+    Onset, the rule of IB-CFG (Algorithm 1 of Gao et al.): switch on at the first step with D_i >= exp(-log_beta).
+        log_beta = None    on from the first step (no onset rule)
+        k                  while waiting, the unconditional branch is evaluated only at the steps i = 0, k, 2k, ...
+                           k = 1 is the published algorithm, which pays for both branches at every step
+        pooled             use the mean of D over the batch for all its images (the batch-level rule of the paper)
+        patience           number of consecutive measured steps above the threshold needed to switch on (1 = published)
+    Stop rule, checked at every guided step from the two predictions that guidance needs anyway, so it is free. The
+    step at which it fires is still guided; from the next step on only the conditional branch is evaluated.
+        ("cos", c)     stop when cos_i >= c                              (Adaptive Guidance, Castillo et al., AAAI 2025)
+        ("norm", r)    stop when G_i < r * max_{j <= i} G_j              (guidance direction has shrunk)
+        ("time", t)    no guidance at timesteps <= t                     (fixed late stop, known in advance)
+    """
+
+    adaptive = True
+
+    def __init__(self, gamma, log_beta=None, k=1, stop=None, pooled=False, patience=1):
+        self.gamma, self.k, self.stop, self.pooled, self.patience = gamma, int(k), stop, pooled, int(patience)
+        self.threshold = -np.inf if log_beta is None else math.exp(-log_beta)        # 1 / beta*
+
+    def start(self, batch, timesteps):
+        self.t = np.asarray(timesteps)
+        self.batch = batch
+        self.on = np.zeros(batch, bool)                    # guidance has been switched on
+        self.off = np.zeros(batch, bool)                   # guidance has been switched off for good
+        self.streak = np.zeros(batch, int)                 # consecutive measured steps with D above the threshold
+        self.g_max = np.zeros(batch)                       # running maximum of G over the guided steps
+        self.onset = np.full(batch, -1)                    # first guided step (-1 = never guided), for the logs
+        self.end = np.full(batch, len(self.t))             # first step after guidance was stopped (N = never stopped)
+
+    def _late(self, i):
+        """True when the fixed late stop applies to step i: then nothing is measured or guided any more."""
+        return self.stop is not None and self.stop[0] == "time" and self.t[i] <= self.stop[1]
+
+    def needs_uncond(self, i):
+        if self._late(i):
+            self.end = np.minimum(self.end, i)             # the first such step ends the guided interval
+            return np.zeros(self.batch, bool)
+        probe = i % self.k == 0                            # waiting images are measured at every k-th step only
+        return ~self.off & (self.on | probe)
+
+    def weights(self, i, rows, sig):
+        """rows: indices of the images whose unconditional branch was evaluated; sig: their signals at step i."""
+        waiting = ~self.on[rows]
+        if waiting.any():
+            D = sig["D"]
+            if self.pooled:
+                D = np.full(len(rows), D.mean())           # one decision for the whole batch
+            above = D >= self.threshold
+            self.streak[rows] = np.where(above, self.streak[rows] + 1, 0)
+            new = rows[waiting & (self.streak[rows] >= self.patience)]
+            self.on[new] = True
+            self.onset[new] = i                            # both branches are known here: guide from this very step
+        w = np.where(self.on[rows], self.gamma, 1.0)
+        if self.stop is not None and self.stop[0] in ("cos", "norm"):
+            self.g_max[rows] = np.where(self.on[rows], np.maximum(self.g_max[rows], sig["G"]), 0.0)
+            kind, value = self.stop
+            fire = sig["cos"] >= value if kind == "cos" else sig["G"] < value * self.g_max[rows]
+            stopped = rows[self.on[rows] & fire]
+            self.off[stopped] = True                       # takes effect at the next step
+            self.end[stopped] = i + 1
+        return w
+
+
+# ----------------------------------------------------------------------------------------------
+# Construction from a configuration
+# ----------------------------------------------------------------------------------------------
+def make(spec):
+    """Build a policy from a dictionary such as {"policy": "window", "gamma": 11, "pos": "early", "p": 0.5}.
+
+    The dictionaries are the entries of configs/*.yaml; keys that a policy does not know raise an error.
+    """
+    spec = dict(spec)
+    name = spec.pop("policy")
+    if "stop" in spec and spec["stop"] is not None:
+        spec["stop"] = (spec["stop"][0], float(spec["stop"][1]))          # YAML lists -> (kind, value)
+    builders = {
+        "none": lambda observe=False: constant(1.0, observe),             # P0
+        "cfg": lambda gamma: constant(gamma),                             # P1
+        "linear": linear,                                                 # P2
+        "cosine": cosine,                                                 # P3
+        "window": window,                                                 # W(pos, p)
+        "timestep_window": timestep_window,                               # P8
+        "ib": AdaptivePolicy,                                             # P5, P6, P7 and Adaptive Guidance
+    }
+    return builders[name](**spec)

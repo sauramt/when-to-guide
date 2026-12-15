@@ -1,0 +1,163 @@
+"""
+test_policies.py: unit tests of the guidance policies and of the sampling loop, on the CPU and without any download.
+
+A dummy U-Net replaces Stable Diffusion. It returns predictions whose statistics are known at every step, so the
+switch-on and switch-off steps of the adaptive policies, the cost counter and the guidance formula can be checked by
+hand. Run: python -m pytest -q tests
+"""
+
+import math
+import sys
+from pathlib import Path
+
+import numpy as np
+import pytest
+import torch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from wtg import policies                                          # noqa: E402
+from wtg.sampler import sample                                   # noqa: E402
+
+
+class DummyScheduler:
+    """x_{i+1} = x_i + guided prediction, so the final latent is the sum of the guided predictions."""
+    init_noise_sigma = 1.0
+
+    def __init__(self, steps):
+        self.timesteps = torch.arange(steps - 1, -1, -1) * (1000 // steps) + 1       # "leading" spacing of DDIM
+
+    def scale_model_input(self, x, t):
+        return x
+
+    def step(self, eps, t, x, return_dict=False):
+        return (x + eps,)
+
+
+class DummySD:
+    """Stand-in for SD15. Conditional rows carry the embedding value c > 0, unconditional rows the value 0.
+
+    The prediction of image b at step i is constant over the latent: a[b][i] with the prompt and 1 without it, hence
+        D = a^2 - 1,   G = (a - 1)^2,   cos = 1   (parallel predictions).
+    """
+    device = torch.device("cpu")
+    dtype = torch.float32
+    empty = torch.zeros(1, 77, 768)
+
+    def __init__(self, a):
+        self.a, self.calls = np.asarray(a, float), []
+
+    def scheduler(self, name, steps):
+        self.ts = DummyScheduler(steps).timesteps.tolist()
+        return DummyScheduler(steps)
+
+    def unet(self, x, t, encoder_hidden_states, return_dict=False):
+        i = self.ts.index(int(t))
+        who = encoder_hidden_states[:, 0, 0]                              # b + 1 for image b, 0 for the empty prompt
+        self.calls.append(len(x))
+        value = torch.tensor([1.0 if w == 0 else self.a[int(w) - 1, i] for w in who])
+        return (value.view(-1, 1, 1, 1).expand(-1, 4, 64, 64).clone(),)
+
+
+def run(policy, a):
+    """Sample len(a) images with the dummy model; returns (final latent values, info, U-Net batch sizes)."""
+    B, N = np.asarray(a).shape
+    sd = DummySD(a)
+    emb = torch.stack([torch.full((77, 768), b + 1.0) for b in range(B)])
+    z, info = sample(sd, emb, torch.zeros(B, 4, 64, 64), policy, N)
+    return z[:, 0, 0, 0].numpy(), info, sd.calls
+
+
+def test_constant_guidance_formula_and_cost():
+    a = np.full((2, 10), 1.5)
+    z, info, calls = run(policies.constant(7.5), a)
+    assert np.allclose(z, 10 * (1 + 7.5 * 0.5))                          # sum of eps_0 + gamma (eps_y - eps_0)
+    assert (info["nfe"] == 20).all() and calls == [4] * 10               # both branches at every step
+    z, info, calls = run(policies.constant(1.0), a)
+    assert np.allclose(z, 10 * 1.5) and (info["nfe"] == 10).all() and calls == [2] * 10
+
+
+@pytest.mark.parametrize("N,p,g", [(13, 0.5, 7), (25, 0.5, 13), (33, 0.5, 17), (25, 0.3, 8), (25, 0.7, 18), (38, 0.3, 11)])
+def test_window_size_and_position(N, p, g):
+    assert policies.n_guided(N, p) == g
+    for pos, first in (("early", 0), ("middle", (N - g) // 2), ("late", N - g)):
+        _, info, _ = run(policies.window(11, pos, p), np.full((1, N), 1.2))
+        on = np.flatnonzero(info["weights"][0] != 1)
+        assert on[0] == first and len(on) == g and on[-1] == first + g - 1         # one block of g steps
+        assert info["nfe"][0] == N + g
+
+
+def test_schedules_have_the_same_mean_weight():
+    for make in (policies.linear, policies.cosine):
+        _, info, _ = run(make(7.5), np.full((1, 25), 1.2))
+        w = info["weights"][0]
+        assert w[0] == 1 and math.isclose(w.mean(), 7.5) and math.isclose(w.max(), 14)
+        assert info["nfe"][0] == 49                                       # the first step has weight 1
+
+
+def signal_steps(onsets, N, low=1.0, high=1.5):
+    """a[b, i] = low before the onset of image b and high from it on: D = 0, then D = 1.25."""
+    return np.array([[high if i >= o else low for i in range(N)] for o in onsets])
+
+
+def test_ib_cfg_as_published():
+    a = signal_steps([0, 4, 7, 99], 10)                                   # the last image never crosses the threshold
+    _, info, calls = run(policies.AdaptivePolicy(7.5, log_beta=0), a)     # threshold exp(0) = 1 < 1.25
+    assert (info["nfe"] == 20).all() and calls == [8] * 10                # both branches at every step
+    for b, o in enumerate([0, 4, 7, 10]):
+        assert (info["weights"][b, :o] == 1).all() and (info["weights"][b, o:] == 7.5).all()
+
+
+@pytest.mark.parametrize("k", [2, 3, 4])
+def test_probing_every_kth_step(k):
+    N, onsets = 25, [0, 4, 7, 99]
+    policy = policies.AdaptivePolicy(7.5, log_beta=0, k=k)
+    _, info, _ = run(policy, signal_steps(onsets, N))
+    for b, o in enumerate(onsets):
+        first = math.ceil(o / k) * k                                      # first probed step at or after the true onset
+        if first < N:
+            assert policy.onset[b] == first
+            assert info["nfe"][b] == N + first // k + (N - first)         # probes before the onset + guided steps
+        else:
+            assert policy.onset[b] == -1 and info["nfe"][b] == N + math.ceil(N / k)
+
+
+def test_stop_rules():
+    N = 12
+    a = np.full((1, N), 1.5)
+    a[0, 8:] = 1.2                                                        # G falls from 0.25 to 0.04 at step 8
+    policy = policies.AdaptivePolicy(7.5, stop=("norm", 0.5))
+    _, info, _ = run(policy, a)
+    assert policy.end[0] == 9 and info["nfe"][0] == N + 9                 # step 8 fires and is still guided
+    assert (info["weights"][0, :9] == 7.5).all() and (info["weights"][0, 9:] == 1).all()
+    policy = policies.AdaptivePolicy(7.5, stop=("cos", 0.99))             # parallel predictions: cos = 1 at step 0
+    _, info, _ = run(policy, a)
+    assert policy.end[0] == 1 and info["nfe"][0] == N + 1
+    t = DummyScheduler(N).timesteps.numpy()
+    policy = policies.AdaptivePolicy(7.5, stop=("time", float(t[-3])))    # no guidance in the last three steps
+    _, info, _ = run(policy, a)
+    assert policy.end[0] == N - 3 and info["nfe"][0] == N + N - 3
+
+
+def test_patience_and_pooling():
+    a = np.array([[1.5, 1.0, 1.5, 1.5, 1.5, 1.5]])                        # above, below, above, above, ...
+    policy = policies.AdaptivePolicy(7.5, log_beta=0, patience=2)
+    run(policy, a)
+    assert policy.onset[0] == 3                                           # two consecutive crossings: steps 2 and 3
+    a = np.array([[1.0, 1.0, 2.0, 2.0], [1.0, 1.0, 1.0, 1.0]])            # D = 3 and 0 at step 2: the mean is 1.5
+    policy = policies.AdaptivePolicy(7.5, log_beta=0, pooled=True)
+    run(policy, a)
+    assert (policy.onset == 2).all()                                      # both images switch on together
+
+
+def test_timestep_window_transfers_across_step_counts():
+    for N in (13, 25, 33):
+        _, info, _ = run(policies.timestep_window(11, 700, 200), np.full((1, N), 1.2))
+        t = info["timesteps"]
+        assert ((info["weights"][0] == 11) == ((t <= 700) & (t > 200))).all()
+
+
+def test_make_from_configuration():
+    p = policies.make({"policy": "ib", "gamma": 11, "log_beta": 6.5, "k": 2, "stop": ["norm", 0.5]})
+    assert p.k == 2 and p.stop == ("norm", 0.5) and math.isclose(p.threshold, math.exp(-6.5))
+    with pytest.raises(TypeError):
+        policies.make({"policy": "cfg", "gamma": 7.5, "unknown": 1})

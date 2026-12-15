@@ -1,0 +1,84 @@
+# When to Guide: Cutting the Cost of Classifier-Free Guidance in Stable Diffusion
+
+Final project, Generative AI for Image Synthesis (539100), NYCU, Fall 2026, Group 8.
+
+Classifier-free guidance (CFG) runs the U-Net twice at every denoising step, with and without the prompt, so it doubles
+the cost of every Stable Diffusion image. Recent work agrees that guidance is not needed at every step but disagrees on
+**where** it is needed: only early, only in a middle interval, or only after a critical stage late in sampling. Each
+claim was tested on different models and metrics, and the most recent method still pays for both passes at every step.
+This project compares these choices on one model (Stable Diffusion 1.5) **at equal compute**, ports the NeurIPS 2026
+method IB-CFG to it, and makes that method cheaper. Nothing is trained.
+
+**Status: experiments in progress.** Results, figures and the demo are added as they are finished.
+
+## Policies
+
+`gamma` is the guidance weight of the guided prediction `eps(0) + gamma (eps(y) - eps(0))`. A step with `gamma = 1` needs
+one U-Net evaluation, any other step needs two. The cost of an image is the number of U-Net evaluations it used.
+
+| Id | Policy | Where guidance is on | Cost with N steps |
+|---|---|---|---|
+| P0 | no guidance | nowhere | N |
+| P1 | constant CFG | every step | 2N |
+| P2, P3 | linear / cosine increasing weight, same mean weight as P1 | every step but the first | 2N − 1 |
+| W | fixed window covering a fraction p of the steps | early, middle or late block | N(1 + p) |
+| P5 | IB-CFG (Gao et al., NeurIPS 2026) | from the first step where `D = (‖eps(y)‖² − ‖eps(0)‖²) / n` crosses `exp(−log β*)` | 2N |
+| P6 | IB-probe (ours): the unconditional pass is run only every k-th step before the switch-on | as P5, with a delay below k steps | measured |
+| P7 | IB-window (ours): P6 plus a stop rule | from the switch-on to the stop | measured |
+| P8 | IB-calibrated (ours): fixed window set by the typical IB switch-on and stop on validation prompts | fixed timestep window | N + guided steps |
+
+All policies share the sampler, the prompts and the initial noise of every image, so comparisons are paired. Policies are
+compared at equal budgets of 20, 38 and 50 U-Net evaluations per image by changing the number of steps N, and each family
+uses the guidance weight that is best for it on separate validation prompts.
+
+## Install
+
+```bash
+git clone https://github.com/sauramt/when-to-guide.git && cd when-to-guide
+python -m venv .venv && source .venv/bin/activate
+pip install torch==2.14.1 torchvision==0.29.1 --index-url https://download.pytorch.org/whl/cu130
+pip install -r requirements.txt
+python scripts/download_assets.py        # COCO 2017 val + model weights, about 11 GB
+```
+
+An NVIDIA GPU with about 4 GB of free memory is enough for sampling (fp16, batches of 4) and 8 GB for the metrics.
+`WTG_DATA` and `WTG_OUT` move the datasets and the outputs to other folders (`wtg/paths.py`).
+
+## Run
+
+```bash
+python -m pytest -q tests                              # policies and sampler, CPU only, no download
+python scripts/check_correctness.py                    # our sampler against the diffusers pipeline
+bash scripts/run_blocks.sh configs/signals.yaml        # generate + score one block of experiments
+python scripts/replay.py                               # switch-on and switch-off steps from the logged signals
+```
+
+An interrupted block continues where it stopped when the same command is run again. The blocks and their format are
+described in [`configs/README.md`](configs/README.md).
+
+## Layout
+
+```
+wtg/        policies.py (what to guide), sampler.py (denoising loop with a variable batch and cost counting),
+            sd.py (Stable Diffusion 1.5), data.py (COCO prompts, splits, seeds), metrics.py, paths.py
+configs/    experiment blocks and the prompt split
+scripts/    download_assets.py, check_correctness.py, generate.py, evaluate.py, run_blocks.sh, replay.py
+tests/      unit tests with a dummy U-Net
+```
+
+## Data and metrics
+
+Prompts are COCO 2017 validation captions (one per image, CC BY 4.0): 200 for tuning and 1,000 for the reported numbers.
+Metrics: CLIP score (ViT-L/14), PickScore v1, HPSv2.1, KID and FID against the 5,000 real validation images, LPIPS
+diversity, U-Net evaluations and seconds per image. Differences between policies are reported with paired bootstrap
+confidence intervals.
+
+## References
+
+- J. Ho and T. Salimans, [Classifier-Free Diffusion Guidance](https://arxiv.org/abs/2207.12598), NeurIPS 2021 Workshop on Deep Generative Models.
+- J. Gao et al., [Opening the Black Box of Classifier-Free Guidance via Information Bottleneck](https://arxiv.org/abs/2610.13369) (IB-CFG), NeurIPS 2026.
+- T. Kynkäänniemi et al., [Applying Guidance in a Limited Interval Improves Sample and Distribution Quality in Diffusion Models](https://arxiv.org/abs/2404.07724), NeurIPS 2024.
+- A. Castillo et al., [Adaptive Guidance: Training-free Acceleration of Conditional Diffusion Models](https://arxiv.org/abs/2312.12487), AAAI 2025.
+- H. Zhang et al., [How Much To Guide: Revisiting Adaptive Guidance in Classifier-Free Guidance Text-to-Vision Diffusion Models](https://arxiv.org/abs/2506.08351) (Step AG), arXiv 2025.
+- X. Wang et al., [Analysis of Classifier-Free Guidance Weight Schedulers](https://arxiv.org/abs/2404.13040), TMLR 2024.
+- R. Rombach et al., [High-Resolution Image Synthesis with Latent Diffusion Models](https://arxiv.org/abs/2112.10752), CVPR 2022.

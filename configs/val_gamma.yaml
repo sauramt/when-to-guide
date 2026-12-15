@@ -1,0 +1,21 @@
+# Block Omega: guidance weight of every family at a budget of 50 U-Net evaluations per image, on the first 100
+# validation prompts. Turning guidance off for part of the trajectory reduces the total guidance, so a window needs its
+# own weight; comparing all families at gamma = 7.5 would handicap the windows.
+# Constant CFG: N = 25. Windows with half of the steps guided: N = 33 (17 guided steps). IB-CFG as published: N = 25.
+defaults: {split: val, n: 100, scheduler: ddim}
+runs:
+  - {id: val_N25_cfg_g5,       steps: 25, policy: {policy: cfg, gamma: 5}}
+  - {id: val_N25_cfg_g11,      steps: 25, policy: {policy: cfg, gamma: 11}}
+  - {id: val_N25_cfg_g14,      steps: 25, policy: {policy: cfg, gamma: 14}}
+  - {id: val_N33_early_g7.5,   steps: 33, policy: {policy: window, gamma: 7.5, pos: early, p: 0.5}}
+  - {id: val_N33_middle_g7.5,  steps: 33, policy: {policy: window, gamma: 7.5, pos: middle, p: 0.5}}
+  - {id: val_N33_late_g7.5,    steps: 33, policy: {policy: window, gamma: 7.5, pos: late, p: 0.5}}
+  - {id: val_N33_early_g11,    steps: 33, policy: {policy: window, gamma: 11, pos: early, p: 0.5}}
+  - {id: val_N33_middle_g11,   steps: 33, policy: {policy: window, gamma: 11, pos: middle, p: 0.5}}
+  - {id: val_N33_late_g11,     steps: 33, policy: {policy: window, gamma: 11, pos: late, p: 0.5}}
+  - {id: val_N33_early_g14,    steps: 33, policy: {policy: window, gamma: 14, pos: early, p: 0.5}}
+  - {id: val_N33_middle_g14,   steps: 33, policy: {policy: window, gamma: 14, pos: middle, p: 0.5}}
+  - {id: val_N33_late_g14,     steps: 33, policy: {policy: window, gamma: 14, pos: late, p: 0.5}}
+  - {id: val_N33_early_g5,     steps: 33, policy: {policy: window, gamma: 5, pos: early, p: 0.5}}
+  - {id: val_N33_middle_g5,    steps: 33, policy: {policy: window, gamma: 5, pos: middle, p: 0.5}}
+  - {id: val_N33_late_g5,      steps: 33, policy: {policy: window, gamma: 5, pos: late, p: 0.5}}

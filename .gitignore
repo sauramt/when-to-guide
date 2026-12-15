@@ -1,0 +1,18 @@
+# Large or generated files: images, features, datasets, weights
+outputs/
+data/
+*.safetensors
+*.ckpt
+*.pt
+# Local configuration of the remote GPU machine
+.gpu.json
+# Python, notebooks, editors, operating systems
+__pycache__/
+*.pyc
+.pytest_cache/
+.ipynb_checkpoints/
+.venv/
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

@@ -1,0 +1,19 @@
+# Versions of the environment in which every result was produced: Python 3.12, NVIDIA RTX 5060 Laptop GPU (8 GB).
+# Install the CUDA build of PyTorch first, e.g.: pip install torch==2.14.1 torchvision==0.29.1 --index-url https://download.pytorch.org/whl/cu130
+torch==2.14.1
+torchvision==0.29.1
+diffusers==0.39.0
+transformers==4.57.6
+accelerate==1.15.0
+huggingface_hub==0.36.2
+safetensors==0.8.0
+open_clip_torch==4.3.0
+torch-fidelity==0.4.0
+lpips==0.1.4
+numpy==2.5.4
+scipy==1.18.1
+matplotlib==3.11.2
+pillow==11.3.0
+PyYAML==6.0.3
+gradio==5.50.0
+pytest

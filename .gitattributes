@@ -1,0 +1,5 @@
+# Scripts must keep LF line endings on every system
+* text=auto eol=lf
+*.png binary
+*.jpg binary
+*.npz binary

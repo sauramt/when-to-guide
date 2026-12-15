@@ -1,0 +1,7 @@
+# Block S: both branches evaluated at every step, with and without guidance, on the 200 validation prompts.
+# The activation step of IB-CFG for any threshold follows exactly from the unguided trajectory, and the switch-off
+# step of Adaptive Guidance from the guided one, so these two runs replace many (scripts/replay.py).
+defaults: {split: val, n: 200, steps: 25, scheduler: ddim}
+runs:
+  - {id: val_N25_none, policy: {policy: none, observe: true}}
+  - {id: val_N25_cfg_g7.5, policy: {policy: cfg, gamma: 7.5}}
