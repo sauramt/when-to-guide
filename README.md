@@ -55,7 +55,7 @@ bash scripts/run_blocks.sh configs/signals.yaml        # generate + score one bl
 python scripts/replay.py                               # switch-on and switch-off steps from the logged signals
 python scripts/select_settings.py                      # guidance weight and settings of every policy (validation prompts)
 python scripts/make_test_blocks.py                     # write the test blocks from the selected settings
-bash scripts/run_blocks.sh configs/test_main.yaml configs/test_extended.yaml
+bash scripts/run_blocks.sh configs/test_*.yaml
 python scripts/make_tables.py && python scripts/make_figures.py
 ```
 

@@ -12,8 +12,10 @@ Equal budgets of B = 20, 38 and 50 U-Net evaluations per image
 
 Output
     configs/test_main.yaml      first 500 test prompts: every policy at the three budgets, references and the control
-    configs/test_extended.yaml  the B = 50 policies on all 1,000 test prompts, three more seeds per prompt on 100
-                                prompts (diversity), and DPM-Solver++ at B = 20
+    configs/test_extended.yaml  the B = 50 policies on all 1,000 test prompts
+    configs/test_dpm.yaml       every policy at B = 20 with DPM-Solver++(2M)
+    configs/test_schedules.yaml linear and cosine weight schedules at B = 50
+    configs/test_diversity.yaml three more seeds for the first 100 test prompts at B = 50
     configs/timing.yaml         policies to time on an idle GPU (scripts/benchmark.py)
     configs/demo.yaml           the example prompts of the demo at B = 20 and 50, for the static gallery
     configs/selected.yaml       the chosen setting of every family and its cost per step; the demo reads it
@@ -101,7 +103,7 @@ def write(name, header, defaults, runs):
     text += "defaults: " + yaml.safe_dump(defaults, default_flow_style=True, sort_keys=False).strip() + "\nruns:\n" + "\n".join(lines) + "\n"
     (paths.CONFIGS / name).write_text(text, encoding="utf8", newline="\n")
     size = lambda r: r.get("n", defaults.get("n", len(defaults.get("prompts", []))))
-    cost = sum(size(r) * len(r.get("samples", [0])) * r["budget"] for r in runs)
+    cost = sum(size(r) * len(r.get("samples", defaults.get("samples", [0]))) * r["budget"] for r in runs)
     print(f"{name}: {len(lines)} runs, about {cost / 1e3:.0f}k U-Net evaluations")
 
 
@@ -136,14 +138,16 @@ if __name__ == "__main__":
           {"split": "test", "n": 500, "scheduler": "ddim"}, main)
 
     control = [r for r in main if r["family"] == "ib_shuffled" or (r["family"], r["budget"]) == ("none", 50)]
-    extended = [{**r, "n": 1000} for r in main50 + control]                # same ids: the first 500 images are reused
-    extended += [{**r, "n": 100, "samples": [1, 2, 3]} for r in main50 if r["family"] != "default"]
-    extended += [at(f, 20, scheduler="dpm", n=500) for f in (*FIXED, "ib_cheap")]
-    # Increasing weights (Muse, MDT, Wang et al.) with the same mean weight as the tuned constant CFG: the opposite of early guidance.
-    extended += [{**run(f, 50, 25, {"policy": f, "gamma": setting["cfg"]["gamma"]}), "n": 500} for f in ("linear", "cosine")]
-    write("test_extended.yaml", ["Test experiments, second stage: all 1,000 test prompts at 50 U-Net evaluations per image, three more",
-                                 "seeds per prompt on the first 100 test prompts (diversity), and DPM-Solver++(2M) at 20 evaluations."],
-          {"split": "test", "scheduler": "ddim"}, extended)
+    write("test_extended.yaml", ["Test experiments at 50 U-Net evaluations per image on all 1,000 test prompts. The run ids are those of",
+                                 "test_main.yaml, so its 500 images per policy are reused and 500 are added."],
+          {"split": "test", "n": 1000, "scheduler": "ddim"}, main50 + control)
+    write("test_dpm.yaml", ["Robustness check: the policies at 20 U-Net evaluations per image with DPM-Solver++(2M) instead of DDIM."],
+          {"split": "test", "n": 500}, [at(f, 20, scheduler="dpm") for f in (*FIXED, "ib_cheap")])
+    write("test_schedules.yaml", ["Increasing guidance weights (Muse, MDT, Wang et al.) with the same mean weight as the tuned constant CFG."],
+          {"split": "test", "n": 500, "scheduler": "ddim"},
+          [run(f, 50, 25, {"policy": f, "gamma": setting["cfg"]["gamma"]}) for f in ("linear", "cosine")])
+    write("test_diversity.yaml", ["Three more seeds per prompt for the diversity metric (LPIPS between the images of one prompt)."],
+          {"split": "test", "n": 100, "samples": [1, 2, 3], "scheduler": "ddim"}, [r for r in main50 if r["family"] != "default"])
 
     timing = [run("none", 25, 25, {"policy": "none"}), at("cfg", 50), at("early", 38), at("early", 50), ib, at("ib_cheap", 50)]
     write("timing.yaml", ["Policies to time on an idle GPU: python scripts/benchmark.py configs/timing.yaml"], {"split": "val"}, timing)

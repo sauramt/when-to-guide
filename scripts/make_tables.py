@@ -3,10 +3,10 @@ make_tables.py: the tables of the report and every number quoted in its text, wr
 
 Usage
     python scripts/make_tables.py
-Input : configs/test_main.yaml, configs/test_extended.yaml (which run belongs to which policy and budget) and, for every
-        run, results/<id>/{metrics.json, gen.json, gen.npz, scores.npz, kid.npz}; results/selection.json, timing.json
+Input : configs/test_*.yaml (which run belongs to which policy and budget) and, for every run,
+        results/<id>/{metrics.json, gen.json, gen.npz, scores.npz, kid.npz}; results/selection.json, timing.json
 Output: $WTG_OUT/tables/
-    main.tex, frontier.tex, dpm.tex, selection.tex    LaTeX tables (booktabs), \\input by the report
+    main.tex, frontier{20,38}.tex, samesteps.tex, dpm.tex, selection.tex    LaTeX tables (booktabs) for the report
     numbers.tex                                       \\num{key} macros for the text, so no number is typed by hand
     results.csv                                       one row per run with all metrics and paired differences
     summary.md                                        the same tables in Markdown, for reading
@@ -30,6 +30,7 @@ from wtg.data import load_block                                  # noqa: E402
 from wtg.stats import paired_ci                                  # noqa: E402
 
 OUT = paths.OUT / "tables"
+BLOCKS = ("test_main.yaml", "test_extended.yaml", "test_dpm.yaml", "test_schedules.yaml", "test_diversity.yaml")
 NAMES = {"none": "no guidance", "cfg": "constant CFG", "default": r"constant CFG, default $\gamma$", "linear": "linear schedule", "cosine": "cosine schedule", "early": "early window",
          "middle": "middle window", "late": "late window", "interval": "published interval", "ib": "IB-CFG (published)", "ib_shuffled": "IB-CFG, shuffled onsets",
          "ib_cheap": "IB-CFG, reduced cost (ours)", "stop": "norm stop (ours)"}
@@ -175,9 +176,34 @@ def selection_table(sel):
     return "\n".join(lines + [r"\end{tabular}"]) + "\n"
 
 
+def replay_macros(r):
+    """Numbers of the analysis of the logged signals (scripts/replay.py), for the text."""
+    pct = lambda x: f"{100 * x:.0f}"
+    m = {"replay-n": str(r["n_images"])}
+    for name, table in (("onset", r["onset"]), ("onsetG", r.get("onset_G", {}))):
+        for lb, v in table.items():
+            m |= {f"{name}-{lb}-median": f"{v['median']:.0f}", f"{name}-{lb}-q25": f"{v['q25']:.0f}", f"{name}-{lb}-q75": f"{v['q75']:.0f}",
+                  f"{name}-{lb}-never": f"{100 * v['never']:.1f}".replace(".0", ""), f"{name}-{lb}-atzero": pct(v["at_0"])}
+    m |= {f"recross-{lb}": pct(v) for lb, v in r["recross"].items()}
+    m |= {f"probe-{lb}-{k}": f"{v['nfe']:.1f}" for lb, row in r["probe"].items() for k, v in row.items()}
+    m |= {f"share-{t}-{w}": pct(v) for t, row in r["displacement_share"].items() for w, v in row.items()}
+    m |= {f"norm-{k}-{q}": f"{v[q + '_mean' if q == 'guided' else q]:.1f}" for k, v in r.get("norm_stop", {}).items() for q in ("guided", "nfe")}
+    m |= {f"ag-{c}-first": pct(v["only_first_step"]) for c, v in r["ag"].items()}
+    c = r["cross"]
+    m |= {"cross-sd-min": f"{min(c['sd_over_mean_G']):.1f}", "cross-sd-max": f"{max(c['sd_over_mean_G']):.1f}",
+          "cross-share-min": pct(min(c["variance_share"])), "cross-share-max": pct(min(1, max(c["variance_share"])))}
+    rho = [v for v in r.get("onset_rank_correlation", {}).values() if v == v]                   # without the undefined ones
+    if rho:
+        m |= {"rho-min": f"{min(rho):.2f}", "rho-max": f"{max(rho):.2f}"}
+    for lb, row in r.get("prompt_or_noise", {}).get("onset_icc", {}).items():
+        for k, v in row.items():
+            m |= {f"icc{k}-{lb}": f"{v['icc']:.2f}", f"icc{k}-{lb}-ci": f"[{v['low']:.2f}, {v['high']:.2f}]"}
+    return m
+
+
 if __name__ == "__main__":
     OUT.mkdir(parents=True, exist_ok=True)
-    specs = [r for b in ("test_main.yaml", "test_extended.yaml") if (paths.CONFIGS / b).exists() for r in load_block(paths.CONFIGS / b)]
+    specs = [r for b in BLOCKS if (paths.CONFIGS / b).exists() for r in load_block(paths.CONFIGS / b)]
     specs = {(s["id"]): s for s in specs if s.get("samples", [0]) == [0]}.values()      # the extra seeds belong to the same ids
     ddim = [s for s in specs if s.get("scheduler", "ddim") == "ddim"]
     tables, macros, csv_rows = {}, {}, []
@@ -190,6 +216,9 @@ if __name__ == "__main__":
     # Frontier: the smaller budgets, each against constant CFG at the same budget.
     for b in (20, 38):
         tables[f"frontier{b}"] = (rows_of([s for s in ddim if s["budget"] == b]), columns("policy", "N", "gamma", "C", "clip", "pick", "hps", "kid"))
+    # The comparison of earlier work: every policy with 25 steps, whatever it costs, against constant CFG with 25 steps.
+    tables["samesteps"] = (rows_of([s for s in ddim if s["steps"] == 25 and s["family"] != "default"], n=500),
+                           columns("policy", "N", "gamma", "C", "clip", "pick", "hps"))
     tables["dpm"] = (rows_of([s for s in specs if s.get("scheduler") == "dpm"]), columns("policy", "N", "gamma", "C", "clip", "pick", "hps", "kid"))
 
     for name, (rows, cols) in tables.items():
@@ -213,6 +242,9 @@ if __name__ == "__main__":
                 row |= {f"d_{k}": x, f"d_{k}_lo": lo, f"d_{k}_hi": hi}
             csv_rows.append(row)
 
+    replay = read_json(paths.RESULTS / "replay.json")
+    if replay:
+        macros |= replay_macros(replay)
     sel = read_json(paths.RESULTS / "selection.json")
     if sel:
         (OUT / "selection.tex").write_text(selection_table(sel), encoding="utf8", newline="\n")
