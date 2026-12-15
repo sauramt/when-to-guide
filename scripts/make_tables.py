@@ -30,7 +30,7 @@ from wtg.data import load_block                                  # noqa: E402
 from wtg.stats import paired_ci                                  # noqa: E402
 
 OUT = paths.OUT / "tables"
-NAMES = {"none": "no guidance", "cfg": "constant CFG", "default": r"constant CFG, default $\gamma$", "early": "early window",
+NAMES = {"none": "no guidance", "cfg": "constant CFG", "default": r"constant CFG, default $\gamma$", "linear": "linear schedule", "cosine": "cosine schedule", "early": "early window",
          "middle": "middle window", "late": "late window", "interval": "published interval", "ib": "IB-CFG (published)", "ib_shuffled": "IB-CFG, shuffled onsets",
          "ib_cheap": "IB-CFG, reduced cost (ours)", "stop": "norm stop (ours)"}
 ORDER = list(NAMES)

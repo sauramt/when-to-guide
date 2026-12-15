@@ -175,6 +175,49 @@ def frontier(n=500):
 
 
 # ----------------------------------------------------------------------------------------------
+# What equal compute means: every U-Net evaluation of one image per policy, from the logs of the test runs
+# ----------------------------------------------------------------------------------------------
+def schedules(budget=50, families=("cfg", "early", "middle", "late", "interval", "ib", "ib_cheap")):
+    """One row per policy with the same number of cells. Lower cells: prediction with the prompt, at every step. Upper
+    cells: prediction without the prompt, dark where it guides the image, outlined where it is computed but not used."""
+    specs = {s["family"]: s for s in load_block(paths.CONFIGS / "test_main.yaml") if s["budget"] == budget}
+    specs = [specs[f] for f in families if f in specs and (paths.RESULTS / specs[f]["id"] / "gen.npz").exists()]
+    if not specs:
+        return
+    fig, ax = plt.subplots(figsize=(6.6, 0.33 * len(specs) + 0.55), constrained_layout=True)
+    with_prompt, guide = "#bcd7f7", "#1f5fae"                              # light and dark step of one blue
+    for row, spec in enumerate(specs):
+        with np.load(paths.RESULTS / spec["id"] / "gen.npz") as g:
+            first = g["s"] == 0
+            weights, both, nfe = g["weights"][first], ~np.isnan(g["signals"][first][:, :, 4]), g["nfe"][first]
+        guided = (weights != 1) & both
+        start = np.where(guided.any(1), guided.argmax(1), weights.shape[1])
+        # the example image: cost closest to the budget, then switch-on step closest to the median
+        b = min(range(len(nfe)), key=lambda k: (abs(nfe[k] - budget), abs(start[k] - np.median(start)), k))
+        N, y = weights.shape[1], -row
+        for i in range(N):
+            x, w = i / N, 1 / N
+            ax.add_patch(plt.Rectangle((x + 0.1 * w, y - 0.36), 0.8 * w, 0.32, fc=with_prompt, lw=0))
+            if both[b, i]:
+                used = guided[b, i]
+                ax.add_patch(plt.Rectangle((x + 0.1 * w, y + 0.02), 0.8 * w, 0.32, fc=guide if used else "white",
+                                           ec=guide, lw=0 if used else 0.7))
+        name = {"ib": "IB-CFG (published)"}.get(spec["family"], FAMILY[spec["family"]][0])
+        ax.text(-0.012, y, name, ha="right", va="center", fontsize=7.5)
+        ax.text(1.008, y, f"{N} steps, {nfe[b]} evaluations", ha="left", va="center", fontsize=7, color=SOFT)
+    handles = [plt.Rectangle((0, 0), 1, 1, fc=with_prompt, lw=0), plt.Rectangle((0, 0), 1, 1, fc=guide, lw=0),
+               plt.Rectangle((0, 0), 1, 1, fc="white", ec=guide, lw=0.7)]
+    fig.legend(handles, ["with the prompt", "without the prompt, used for guidance", "without the prompt, not used"],
+               loc="outside lower center", ncols=3, handlelength=1.1, handleheight=0.9)
+    ax.text(0, 0.52, "noise", fontsize=7, color=SOFT, va="bottom")
+    ax.text(1, 0.52, "image", fontsize=7, color=SOFT, va="bottom", ha="right")
+    ax.annotate("", (0.94, 0.62), (0.055, 0.62), arrowprops={"arrowstyle": "->", "color": SOFT, "lw": 0.8}, annotation_clip=False)
+    ax.set(xlim=(0, 1), ylim=(-len(specs) + 0.55, 0.8))
+    ax.set_axis_off()
+    save(fig, "schedules")
+
+
+# ----------------------------------------------------------------------------------------------
 # Example images (needs the generated images, so it runs where $WTG_OUT/runs is)
 # ----------------------------------------------------------------------------------------------
 def examples(prompts=(200, 201, 202, 203), families=("cfg", "early", "middle", "late", "ib_cheap", "none"), budget=50, name="examples"):
@@ -198,7 +241,7 @@ def examples(prompts=(200, 201, 202, 203), families=("cfg", "early", "middle", "
 
 
 FIGURES = {"signals": (signals, ["replay.json"]), "cosine": (cosine, ["replay.json"]), "gamma": (gamma, ["selection.json"]),
-           "frontier": (frontier, ["selection.json"]), "examples": (examples, ["selection.json"])}
+           "schedules": (schedules, ["selection.json"]), "frontier": (frontier, ["selection.json"]), "examples": (examples, ["selection.json"])}
 
 if __name__ == "__main__":
     for name in sys.argv[1:] or FIGURES:

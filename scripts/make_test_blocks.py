@@ -139,6 +139,8 @@ if __name__ == "__main__":
     extended = [{**r, "n": 1000} for r in main50 + control]                # same ids: the first 500 images are reused
     extended += [{**r, "n": 100, "samples": [1, 2, 3]} for r in main50 if r["family"] != "default"]
     extended += [at(f, 20, scheduler="dpm", n=500) for f in (*FIXED, "ib_cheap")]
+    # Increasing weights (Muse, MDT, Wang et al.) with the same mean weight as the tuned constant CFG: the opposite of early guidance.
+    extended += [{**run(f, 50, 25, {"policy": f, "gamma": setting["cfg"]["gamma"]}), "n": 500} for f in ("linear", "cosine")]
     write("test_extended.yaml", ["Test experiments, second stage: all 1,000 test prompts at 50 U-Net evaluations per image, three more",
                                  "seeds per prompt on the first 100 test prompts (diversity), and DPM-Solver++(2M) at 20 evaluations."],
           {"split": "test", "scheduler": "ddim"}, extended)

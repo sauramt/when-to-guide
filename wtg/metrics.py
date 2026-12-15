@@ -16,7 +16,7 @@ Diversity (higher is more diverse)
     mean LPIPS distance (Zhang et al., CVPR 2018, AlexNet) between the images of one prompt with different seeds
 
 Statistics: every policy uses the same prompts and the same initial noise, so differences between policies are paired
-by image; `paired_ci` gives the bootstrap confidence interval of a mean paired difference.
+by image; `paired_ci` (wtg/stats.py) gives the bootstrap confidence interval of a mean paired difference.
 """
 
 import numpy as np
@@ -199,7 +199,7 @@ def fid(fake, real_mean, real_cov):
 
 
 # ----------------------------------------------------------------------------------------------
-# Paired statistics
+# Diversity
 # ----------------------------------------------------------------------------------------------
 @torch.no_grad()
 def lpips_diversity(groups, device, size=256):
