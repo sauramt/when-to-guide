@@ -88,6 +88,7 @@ class ClipScore:
 
 
 def pick_score(device):
+    """PickScore v1: CLIP ViT-H/14 fine-tuned on human choices between two images, with its learned temperature."""
     return ClipScore(device, PICK_ID, PICK_PROCESSOR_ID, learned_scale=True)
 
 

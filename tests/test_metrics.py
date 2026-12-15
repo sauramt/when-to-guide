@@ -38,6 +38,7 @@ def test_kid_of_equal_distributions_is_zero_on_average():
 
 
 def test_fid_equals_torchmetrics():
+    """Our FID agrees with torchmetrics on the same features."""
     fid = pytest.importorskip("torchmetrics.image.fid")
     real, fake = features(2000, seed=1).astype(np.float64), features(1500, shift=0.3, seed=2).astype(np.float64)
     stats = [torch.tensor(f(x)) for x in (real, fake) for f in (lambda x: x.mean(0), lambda x: np.cov(x, rowvar=False))]

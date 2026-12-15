@@ -57,6 +57,7 @@ def save(fig, name):
 
 
 def load(name):
+    """A JSON file of the results folder."""
     return json.load(open(paths.RESULTS / name, encoding="utf8"))
 
 
@@ -194,7 +195,7 @@ def shift(part="val"):
             seen = m < r["n_fitted"]                                      # open markers: scored after the curve was fitted
             a.plot(p[x], p[y], ls="none", marker=marker, ms=marker_size(marker), color=colour, mfc=colour if seen else "white",
                    mec="white" if seen else colour, mew=0.8 if seen else 1.3, label=label, zorder=3)
-        a.text(0.97, 0.05, f"rank correlation {fit['spearman']:.3f}", transform=a.transAxes, ha="right", fontsize=7, color=INK)
+        a.text(0.97, 0.05, f"rank correlation {fit['spearman_fitted']:.3f}", transform=a.transAxes, ha="right", fontsize=7, color=INK)
         a.set(title=title, xlabel=xlabel, ylabel=ylabel)
     found = dict(zip(*ax[0].get_legend_handles_labels()[::-1]))           # one entry per family
     fig.legend(found.values(), found.keys(), loc="outside lower center", ncols=len(found), columnspacing=1.1, handletextpad=0.2)
@@ -299,9 +300,9 @@ def schedules(budget=50, families=("cfg", "early", "middle", "late", "interval",
 # ----------------------------------------------------------------------------------------------
 def examples(prompts=(205, 210, 216, 219), families=("cfg", "early", "middle", "late", "interval", "ib_cheap"), budget=50, name="examples"):
     """One row per prompt, one column per policy at the same budget; same initial noise in every row. The prompts were
-    chosen by their text before any test image existed (scripts/export_images.py)."""
+    chosen by their text before any test image existed (scripts/export_images.py). Unguided images: 25 steps."""
     from PIL import Image
-    specs = {s["family"]: s for s in load_block(paths.CONFIGS / "test_main.yaml") if s["budget"] == budget}
+    specs = {s["family"]: s for s in load_block(paths.CONFIGS / "test_main.yaml") if s["budget"] == (25 if s["family"] == "none" else budget)}
     specs = {f: specs[f] for f in families if f in specs and (paths.RESULTS / "examples" / specs[f]["id"]).exists()}
     if not specs:
         return
@@ -315,19 +316,30 @@ def examples(prompts=(205, 210, 216, 219), families=("cfg", "early", "middle", "
             a.imshow(Image.open(paths.RESULTS / "examples" / s["id"] / f"{j:05d}.jpg").resize((384, 384), Image.LANCZOS))
             a.set_axis_off()
             if m == 0:
-                a.set_title({"none": "no guidance"}.get(f, FAMILY.get(f, (f,))[0].replace(", reduced cost (ours)", ", ours")), fontsize=7, loc="center", pad=3)
+                name_of = {"none": "no guidance", "ib_late": "IB-CFG"}.get(f, FAMILY.get(f, (f,))[0])
+                a.set_title(name_of.replace(", reduced cost (ours)", ", ours"), fontsize=7, loc="center", pad=3)
         ax[m, 0].text(0, 1.02 if m else 1.16, text[j], transform=ax[m, 0].transAxes, fontsize=6.5, color=SOFT, va="bottom")
     save(fig, name)
 
 
+def late_examples():
+    """The first test prompts that IB-CFG (log beta* = 7) never guides, with constant CFG and the early window for comparison."""
+    listed = paths.RESULTS / "examples" / "late.json"
+    if listed.exists() and json.load(open(listed)):
+        examples(tuple(json.load(open(listed)))[:3], ("none", "ib_late", "cfg", "early"), name="late_examples")
+
+
 FIGURES = {"signals": (signals, ["replay.json"]), "cosine": (cosine, ["replay.json"]), "gamma": (gamma, ["selection.json"]),
            "shift": (shift, ["guidance_shift.json"]), "adaptivity": (adaptivity, ["adaptivity.json"]),
-           "schedules": (schedules, ["selection.json"]), "frontier": (frontier, ["selection.json"]), "tradeoff": (tradeoff, ["selection.json"]), "examples": (examples, ["selection.json"])}
+           "schedules": (schedules, ["test_main.yaml"]), "frontier": (frontier, ["test_main.yaml"]),
+           "tradeoff": (tradeoff, ["test_tradeoff.yaml"]), "examples": (examples, ["test_main.yaml"]),
+           "late_examples": (late_examples, ["test_main.yaml"])}      # name -> (function, inputs)
 
 if __name__ == "__main__":
     for name in sys.argv[1:] or FIGURES:
         draw, inputs = FIGURES[name]
-        if all((paths.RESULTS / f).exists() for f in inputs):
-            draw()
+        missing = [f for f in inputs if not (paths.RESULTS / f).exists() and not (paths.CONFIGS / f).exists()]
+        if missing:
+            print("skipped", name, "(missing", ", ".join(missing) + ")")
         else:
-            print("skipped", name, "(missing", ", ".join(f for f in inputs if not (paths.RESULTS / f).exists()) + ")")
+            draw()

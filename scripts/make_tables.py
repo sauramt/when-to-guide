@@ -31,14 +31,18 @@ from wtg.stats import paired_ci                                  # noqa: E402
 
 OUT = paths.OUT / "tables"
 BLOCKS = ("test_main.yaml", "test_steps.yaml", "test_tradeoff.yaml", "test_extended.yaml", "test_dpm.yaml", "test_schedules.yaml", "test_diversity.yaml")
-NAMES = {"none": "no guidance", "cfg": "constant CFG", "default": r"constant CFG, default $\gamma$", "linear": "linear schedule", "cosine": "cosine schedule", "early": "early window",
-         "middle": "middle window", "late": "late window", "interval": "published interval", "ib": "IB-CFG (published)", "ib_late": r"IB-CFG, $\log\beta^* = 7$", "ib_shuffled": r"IB-CFG, $\log\beta^* = 7$, shuffled",
-         "ib_cheap": "IB-CFG, reduced cost (ours)", "early_p": "early window, tuned length", "stop": "shift stop (ours)"}
+NAMES = {                                                                 # family -> name in the tables, in this order
+    "none": "no guidance", "cfg": "constant CFG", "default": r"constant CFG, default $\gamma$",
+    "linear": "linear schedule", "cosine": "cosine schedule",
+    "early": "early window", "middle": "middle window", "late": "late window", "interval": "published interval",
+    "ib": "IB-CFG (published)", "ib_late": r"IB-CFG, $\log\beta^* = 7$", "ib_shuffled": r"IB-CFG, $\log\beta^* = 7$, shuffled",
+    "ib_cheap": "IB-CFG, reduced cost (ours)", "early_p": "early window, tuned length", "stop": "shift stop (ours)"}
 ORDER = list(NAMES)
 PER_IMAGE = ("clip", "pick", "hps")                                       # higher is better; KID: lower is better
 
 
 def read_json(path):
+    """Content of a JSON file, or None if it does not exist yet."""
     return json.load(open(path, encoding="utf8")) if path.exists() else None
 
 
@@ -89,6 +93,7 @@ class Run:
 
 
 def available(spec):
+    """Has this run been generated and scored?"""
     return (paths.RESULTS / spec["id"] / "metrics.json").exists()
 
 
@@ -107,6 +112,7 @@ def rows_of(specs, ref_family="cfg", n=None):
 
 
 def number(x, digits):
+    """A number with a fixed number of digits, or a dash if it is missing."""
     return "--" if x is None else f"{x:.{digits}f}"
 
 
@@ -119,6 +125,7 @@ def latex(rows, columns, caption_note=""):
 
 
 def markdown(rows, columns):
+    """The same table in Markdown, for reading in a terminal or on GitHub."""
     clean = lambda s: (s.replace(r"$^{\uparrow}$", " (+)").replace(r"$^{\downarrow}$", " (-)").replace(r"$\gamma$", "gamma")
                        .replace(r"$\downarrow$", "(low)").replace(r"$\uparrow$", "(high)").replace("$", "").replace("\\", ""))
     head = "| " + " | ".join(clean(h) for h, _ in columns) + " |"
@@ -158,7 +165,8 @@ def setting(policy):
         parts.append(f"$k = {policy['k']}$")
     if policy.get("stop"):
         kind, value = policy["stop"]
-        parts.append({"time": rf"stop at $t \le {value:g}$", "norm": f"stop at $G$ ratio {value:g}", "shift": f"stop at shift ratio {value:g}", "shiftabs": f"stop at shift {value:g}", "cos": f"stop at cosine {value:g}"}[kind])
+        parts.append({"time": rf"stop at $t \le {value:g}$", "shift": f"stop at shift ratio {value:g}", "shiftabs": f"stop at shift {value:g}",
+                      "norm": f"stop at $G$ ratio {value:g}", "cos": f"stop at cosine {value:g}"}[kind])
     return ", ".join(parts)
 
 
@@ -274,10 +282,16 @@ def shift_macros(r):
         for x, name in (("shift", "S"), ("mean_weight", "weight")):
             for k, digits in (("pick", 3), ("hps", 2), ("clip", 2)):
                 f, key = v[f"{x}:{k}"], f"shift-{part}-{name}-{k}"
-                m |= {f"{key}-rho": f"{f['spearman']:.3f}", f"{key}-sd": f"{f['residual_sd']:.{digits}f}", f"{key}-scale": f"{f['scale']:.2f}"}
+                m |= {f"{key}-rho": f"{f['spearman_fitted']:.3f}", f"{key}-rhoall": f"{f['spearman']:.3f}",
+                      f"{key}-sd": f"{f['residual_sd']:.{digits}f}", f"{key}-scale": f"{f['scale']:.2f}"}
                 if "new_error_rms" in f:
                     m |= {f"{key}-newrms": f"{f['new_error_rms']:.{digits}f}", f"{key}-newmean": f"{f['new_error_mean']:+.{digits}f}"}
-        m |= {f"shift-{part}-{p['run'].split('_', 2)[-1]}": f"{p['shift']:.2f}" for p in v["runs"]}       # e.g. shift-val-cfg_g7.5
+        for p in v["runs"]:                                               # e.g. shift-val-cfg_g7.5, shift-val-ib7_g14-pick-images
+            name = f"shift-{part}-{p['run'].split('_', 2)[-1]}"
+            m |= {name: f"{p['shift']:.2f}", f"{name}-spread": f"{p['shift_sd']:.2f}"}
+            for k, digits in (("pick", 2), ("hps", 1)):
+                m |= {f"{name}-{k}": f"{p[k]:.{digits}f}", f"{name}-{k}-mean": f"{p[f'{k}_mean_curve']:.{digits}f}",
+                      f"{name}-{k}-images": f"{p[f'{k}_image_curve']:.{digits}f}"}
     return m
 
 
@@ -294,13 +308,15 @@ if __name__ == "__main__":
     main = [s for s in ddim if s["budget"] == 50]
     none25 = [s for s in main if s["family"] == "none" and s["steps"] == 25]
     main = [s for s in main if s not in none25]
-    rows = rows_of(main)
-    full = max((r.n for _, r, _ in rows), default=0)                      # 1,000 prompts once the extended block is complete
-    tables["main"] = ([x for x in rows if x[1].n == full], columns("policy", "N", "gamma", "C", "clip", "pick", "hps", "kid", "fid", "lpips"))
+    def largest(rows):
+        """The rows with the most prompts: 1,000 once the extended block is complete, so one table never mixes two sizes."""
+        return [x for x in rows if x[1].n == max(r.n for _, r, _ in rows)]
+
+    tables["main"] = (largest(rows_of(main)), columns("policy", "N", "gamma", "C", "clip", "pick", "hps", "kid", "fid", "lpips"))
     tables["main500"] = (rows_of(main, n=500), columns("policy", "N", "gamma", "C", "clip", "pick", "hps", "kid"))
     # Frontier: the smaller budgets, each against constant CFG at the same budget.
     for b in (20, 38):
-        tables[f"frontier{b}"] = (rows_of([s for s in ddim if s["budget"] == b]), columns("policy", "N", "gamma", "C", "clip", "pick", "hps", "kid"))
+        tables[f"frontier{b}"] = (largest(rows_of([s for s in ddim if s["budget"] == b])), columns("policy", "N", "gamma", "C", "clip", "pick", "hps", "kid"))
     # The comparison of earlier work: every policy with 25 steps, whatever it costs, against constant CFG with 25 steps.
     tables["samesteps"] = (rows_of([s for s in ddim if s["steps"] == 25 and s["family"] != "default"], n=500),
                            columns("policy", "N", "gamma", "C", "clip", "pick", "hps", "kid"))

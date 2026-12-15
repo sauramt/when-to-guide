@@ -81,6 +81,7 @@ def compare(rule, constant, shuffled=None):
 
 
 def show(name, r):
+    """Print the comparison of one threshold."""
     text = lambda d: "   ".join(f"{b['from']}-{b['to']}: {b['pick'][0]:+.2f} (n={b['n']})" for b in d if "pick" in b)
     print(f"\n{name}: {r['n']} prompts, switch-on at step 0 for {100 * r['at_zero']:.0f} %\n  PickScore against constant CFG by switch-on step")
     print(f"    rule     {text(r['rule'])}   all {r['rule_total']['pick'][0]:+.3f}")

@@ -68,6 +68,7 @@ def run(policy, a):
 
 
 def test_constant_guidance_formula_and_cost():
+    """Constant CFG applies eps(0) + gamma (eps(y) - eps(0)) and costs 2N evaluations."""
     a = np.full((2, 10), 1.5)
     z, info, calls = run(policies.constant(7.5), a)
     assert np.allclose(z, 10 * (1 + 7.5 * 0.5))                          # sum of eps_0 + gamma (eps_y - eps_0)
@@ -78,6 +79,7 @@ def test_constant_guidance_formula_and_cost():
 
 @pytest.mark.parametrize("N,p,g", [(13, 0.5, 7), (25, 0.5, 13), (33, 0.5, 17), (25, 0.3, 8), (25, 0.7, 18), (38, 0.3, 11)])
 def test_window_size_and_position(N, p, g):
+    """A window guides round(p N) steps at the right place, and only those cost two evaluations."""
     assert policies.n_guided(N, p) == g
     for pos, first in (("early", 0), ("middle", (N - g) // 2), ("late", N - g)):
         _, info, _ = run(policies.window(11, pos, p), np.full((1, N), 1.2))
@@ -87,6 +89,7 @@ def test_window_size_and_position(N, p, g):
 
 
 def test_schedules_have_the_same_mean_weight():
+    """Linear and cosine schedules keep the mean weight of constant CFG."""
     for make in (policies.linear, policies.cosine):
         _, info, _ = run(make(7.5), np.full((1, 25), 1.2))
         w = info["weights"][0]
@@ -100,6 +103,7 @@ def signal_steps(onsets, N, low=1.0, high=1.5):
 
 
 def test_ib_cfg_as_published():
+    """IB-CFG switches on at the first step where D reaches exp(-log beta*) and evaluates both branches always."""
     a = signal_steps([0, 4, 7, 99], 10)                                   # the last image never crosses the threshold
     _, info, calls = run(policies.AdaptivePolicy(7.5, log_beta=0), a)     # threshold exp(0) = 1 < 1.25
     assert (info["nfe"] == 20).all() and calls == [8] * 10                # both branches at every step
@@ -109,6 +113,7 @@ def test_ib_cfg_as_published():
 
 @pytest.mark.parametrize("k", [2, 3, 4])
 def test_probing_every_kth_step(k):
+    """With probing, the unconditional branch is evaluated at every k-th step until guidance is on."""
     N, onsets = 25, [0, 4, 7, 99]
     policy = policies.AdaptivePolicy(7.5, log_beta=0, k=k)
     _, info, _ = run(policy, signal_steps(onsets, N))
@@ -122,6 +127,7 @@ def test_probing_every_kth_step(k):
 
 
 def test_stop_rules():
+    """Guidance ends where the cosine, norm and time rules say, and stays off."""
     N = 12
     a = np.full((1, N), 1.5)
     a[0, 8:] = 1.2                                                        # G falls from 0.25 to 0.04 at step 8
@@ -161,6 +167,7 @@ def test_shift_stop_rule():
 
 
 def test_patience_and_pooling():
+    """Several crossings in a row, and one decision for a batch of images."""
     a = np.array([[1.5, 1.0, 1.5, 1.5, 1.5, 1.5]])                        # above, below, above, above, ...
     policy = policies.AdaptivePolicy(7.5, log_beta=0, patience=2)
     run(policy, a)
@@ -172,6 +179,7 @@ def test_patience_and_pooling():
 
 
 def test_timestep_window_transfers_across_step_counts():
+    """A window in timestep space covers the same noise levels for every N."""
     for N in (13, 25, 33):
         _, info, _ = run(policies.timestep_window(11, 700, 200), np.full((1, N), 1.2))
         t = info["timesteps"]
@@ -179,6 +187,7 @@ def test_timestep_window_transfers_across_step_counts():
 
 
 def test_make_from_configuration():
+    """Policies can be built from the dictionaries of the configuration files."""
     p = policies.make({"policy": "ib", "gamma": 11, "log_beta": 6.5, "k": 2, "stop": ["norm", 0.5]})
     assert p.k == 2 and p.stop == ("norm", 0.5) and math.isclose(p.threshold, math.exp(-6.5))
     with pytest.raises(TypeError):
@@ -186,6 +195,7 @@ def test_make_from_configuration():
 
 
 def test_given_onset_control(tmp_path, monkeypatch):
+    """The shuffled control permutes the switch-on steps between prompts within blocks of 500."""
     monkeypatch.setattr(policies.paths, "RESULTS", tmp_path)              # a fake finished run with known onsets
     (tmp_path / "src").mkdir()
     onset = np.array([0, 3, -1, 5])
@@ -209,6 +219,7 @@ def test_given_onset_control(tmp_path, monkeypatch):
 
 
 def test_one_policy_per_image_and_step_callback():
+    """The demo can give every image of a batch its own policy and follow the steps."""
     N = 10
     a = np.array([[1.5] * N, [1.5] * N, [1.0] * 4 + [1.5] * 6])
     parts = [policies.constant(7.5), policies.window(7.5, "early", 0.5), policies.AdaptivePolicy(7.5, log_beta=0, k=2)]

@@ -12,6 +12,10 @@ It is compared with the mean of gamma_i - 1 over the steps, the quantity that st
 are normalised to the same area (Wang et al., 2024). For both, a saturating curve S0 + A (1 - exp(-x / c)) is fitted to the
 mean scores of the runs. The runs of `new` were scored after the curve had been fitted to the others, so they test it.
 
+A second fit works with single images: the mean over images of f(S_b) has to match the mean score of the run. Because f is
+concave, a policy that gives some images a large and others a small shift scores less than one that gives all of them the
+mean. The difference between f(mean S) and mean f(S_b) is the part of a gap that comes from unequal shares.
+
 Usage
     python scripts/guidance_shift.py
 Input : results/<id>/{gen.npz, gen.json, scores.npz} of the weight sweep on the validation prompts and, if they exist,
@@ -59,10 +63,11 @@ def row(run, family, n):
     assert len(rows) == n, f"{run}: {len(rows)} of {n} prompts"
     S, area = shift(run, n)
     return {"run": run, "family": family, "gamma": info["policy"].get("gamma", 1.0), "steps": info["steps"],
-            "shift": float(S.mean()), "mean_weight": float(area.mean()), **means}
+            "shift": float(S.mean()), "shift_sd": float(S.std()), "mean_weight": float(area.mean()), **means, "images": S}
 
 
 def curve(x, low, gain, scale):
+    """Saturating curve: `low` without guidance, at most `low` + `gain`."""
     return low + gain * (1 - np.exp(-x / scale))
 
 
@@ -74,13 +79,21 @@ def analyse(rows, new=()):
         a, b = (np.array([r[x] for r in part]) for part in (rows, new))
         for k in SCORES:
             y = np.array([r[k] for r in (*rows, *new)])
-            fit = {"spearman": float(spearmanr(every, y)[0])}
+            fit = {"spearman": float(spearmanr(every, y)[0]), "spearman_fitted": float(spearmanr(a, y[:len(a)])[0])}
             p, _ = curve_fit(curve, a, y[:len(a)], p0=(y[:len(a)].min(), np.ptp(y[:len(a)]), a.max() / 4), maxfev=50_000)
             fit |= {"low": float(p[0]), "gain": float(p[1]), "scale": float(p[2]), "residual_sd": float(np.std(y[:len(a)] - curve(a, *p)))}
             if len(b):
                 fit["new_error_mean"] = float(np.mean(y[len(a):] - curve(b, *p)))
                 fit["new_error_rms"] = float(np.sqrt(np.mean((y[len(a):] - curve(b, *p)) ** 2)))
             out[f"{x}:{k}"] = fit
+            if x == "shift":                                              # the curve at the level of single images
+                means = lambda _, *q: np.array([curve(r["images"], *q).mean() for r in rows])
+                q, _ = curve_fit(means, a, y[:len(a)], p0=p, maxfev=50_000)
+                for r in (*rows, *new):
+                    r[f"{k}_mean_curve"] = float(curve(r["shift"], *p))            # all images with the mean shift
+                    r[f"{k}_image_curve"] = float(curve(r["images"], *q).mean())   # every image with its own shift
+    for r in (*rows, *new):
+        r.pop("images")                                                   # too long for the JSON file
     return out
 
 
@@ -91,7 +104,12 @@ def show(name, r):
         for x, label in (("mean_weight", "mean weight"), ("shift", "guidance shift")):
             f = r[f"{x}:{k}"]
             tail = f"  new runs: mean error {f['new_error_mean']:+.3f}, rms {f['new_error_rms']:.3f}" if "new_error_rms" in f else ""
-            print(f"  {k:4s} against {label:14s}: Spearman {f['spearman']:.3f}  residual sd {f['residual_sd']:.3f}{tail}")
+            print(f"  {k:4s} against {label:14s}: Spearman {f['spearman_fitted']:.3f} (all runs {f['spearman']:.3f})  residual sd {f['residual_sd']:.3f}{tail}")
+
+
+    for p in r["runs"][r["n_fitted"]:]:
+        print(f"  {p['run']:24s} S {p['shift']:.2f} (sd {p['shift_sd']:.2f})  PickScore {p['pick']:.2f}, curve at the mean {p['pick_mean_curve']:.2f}, "
+              f"mean over images {p['pick_image_curve']:.2f}   HPSv2.1 {p['hps']:.2f}, {p['hps_mean_curve']:.2f}, {p['hps_image_curve']:.2f}")
 
 
 if __name__ == "__main__":

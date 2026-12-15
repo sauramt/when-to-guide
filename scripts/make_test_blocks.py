@@ -13,7 +13,7 @@ Equal budgets of B = 20, 38 and 50 U-Net evaluations per image
 Output
     configs/test_main.yaml      first 500 test prompts: every policy at the three budgets, references and the control
     configs/test_steps.yaml     constant CFG with as many steps as the half windows have (N = 13 and 33; N = 25 is in test_main)
-    configs/test_extended.yaml  the B = 50 policies on all 1,000 test prompts
+    configs/test_extended.yaml  the policies at B = 20 and 50 on all 1,000 test prompts
     configs/test_tradeoff.yaml  other guidance weights at B = 50: the trade-off between realism and preference
     configs/test_dpm.yaml       every policy at B = 20 with DPM-Solver++(2M)
     configs/test_schedules.yaml linear and cosine weight schedules at B = 50
@@ -166,9 +166,10 @@ if __name__ == "__main__":
           {"split": "test", "n": 500, "scheduler": "ddim"}, longer)
 
     unguided = [r for r in main if (r["family"], r["budget"]) == ("none", 50)]
-    write("test_extended.yaml", ["Test experiments at 50 U-Net evaluations per image on all 1,000 test prompts. The run ids are those of",
+    small = [r for r in main if r["budget"] == 20]
+    write("test_extended.yaml", ["Test experiments at 20 and 50 U-Net evaluations per image on all 1,000 test prompts. The run ids are those of",
                                  "test_main.yaml, so its 500 images per policy are reused and 500 are added."],
-          {"split": "test", "n": 1000, "scheduler": "ddim"}, main50 + unguided)
+          {"split": "test", "n": 1000, "scheduler": "ddim"}, small + main50 + unguided)
     other = {"cfg": (5, 11, 14), "early": (5, 7.5), "interval": (5, 7.5, 11), "middle": (7.5,)}             # next to the chosen weight
     write("test_tradeoff.yaml", ["Guidance weights next to the chosen ones, at 50 U-Net evaluations per image: they trace the trade-off between the",
                                  "distance to real images (KID) and the preference and alignment scores. Not used for any choice."],
