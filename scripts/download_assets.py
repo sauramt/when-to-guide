@@ -38,7 +38,8 @@ COCO = [
 
 
 def fetch(url, dst, tries=50):
-    """Download url to dst with HTTP range requests, so a dropped connection continues where it stopped."""
+    """Download url to dst with HTTP range requests, so a dropped connection continues where it stopped. A connection
+    that delivers less than 3 MB in a minute is replaced by a new one: some become very slow without ever timing out."""
     total = int(urllib.request.urlopen(urllib.request.Request(url, method="HEAD"), timeout=60).headers["Content-Length"])
     for attempt in range(tries):
         have = dst.stat().st_size if dst.exists() else 0
@@ -47,12 +48,15 @@ def fetch(url, dst, tries=50):
         req = urllib.request.Request(url, headers={"Range": f"bytes={have}-"})     # only the missing tail
         try:
             with urllib.request.urlopen(req, timeout=60) as r, open(dst, "ab") as f:
-                last = time.time()
-                while chunk := r.read(1 << 20):                    # 1 MiB at a time
+                last, got = time.time(), 0
+                while chunk := r.read(1 << 18):                    # 256 KiB at a time
                     f.write(chunk)
+                    got += len(chunk)
                     if time.time() - last > 60:                    # one progress line per minute
-                        last = time.time()
-                        print(f"  {dst.name}: {dst.stat().st_size / 1e6:.0f} / {total / 1e6:.0f} MB", flush=True)
+                        print(f"  {dst.name}: {f.tell() / 1e6:.0f} / {total / 1e6:.0f} MB", flush=True)
+                        if got < 3e6:
+                            break
+                        last, got = time.time(), 0
         except OSError as e:                                       # timeouts and resets: wait, then resume
             print(f"  {dst.name}: {e!r}, resuming (attempt {attempt + 1})", flush=True)
             time.sleep(5)

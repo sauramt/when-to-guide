@@ -218,13 +218,16 @@ def schedules(budget=50, families=("cfg", "early", "middle", "late", "interval",
 
 
 # ----------------------------------------------------------------------------------------------
-# Example images (needs the generated images, so it runs where $WTG_OUT/runs is)
+# Example images, copied from the runs by scripts/export_images.py
 # ----------------------------------------------------------------------------------------------
-def examples(prompts=(200, 201, 202, 203), families=("cfg", "early", "middle", "late", "ib_cheap", "none"), budget=50, name="examples"):
-    """One row per prompt, one column per policy at the same budget; same initial noise in every row."""
+def examples(prompts=(205, 210, 216, 219), families=("cfg", "early", "middle", "late", "interval", "ib_cheap"), budget=50, name="examples"):
+    """One row per prompt, one column per policy at the same budget; same initial noise in every row. The prompts were
+    chosen by their text before any test image existed (scripts/export_images.py)."""
     from PIL import Image
     specs = {s["family"]: s for s in load_block(paths.CONFIGS / "test_main.yaml") if s["budget"] == budget}
-    specs = {f: specs[f] for f in families if f in specs and (paths.RUNS / specs[f]["id"]).exists()}
+    specs = {f: specs[f] for f in families if f in specs and (paths.RESULTS / "examples" / specs[f]["id"]).exists()}
+    if not specs:
+        return
     text = {r["j"]: r["prompt"] for split in data.SPLITS for r in data.load(split)}
     size = 1.1                                                            # inches per image
     fig, ax = plt.subplots(len(prompts), len(specs), figsize=(size * len(specs), (size + 0.16) * len(prompts)), squeeze=False,
@@ -232,7 +235,7 @@ def examples(prompts=(200, 201, 202, 203), families=("cfg", "early", "middle", "
     for m, j in enumerate(prompts):
         for k, (f, s) in enumerate(specs.items()):
             a = ax[m, k]
-            a.imshow(Image.open(paths.RUNS / s["id"] / f"{j:05d}_s0.png").resize((384, 384), Image.LANCZOS))
+            a.imshow(Image.open(paths.RESULTS / "examples" / s["id"] / f"{j:05d}.jpg").resize((384, 384), Image.LANCZOS))
             a.set_axis_off()
             if m == 0:
                 a.set_title({"none": "no guidance"}.get(f, FAMILY.get(f, (f,))[0].replace(", reduced cost (ours)", ", ours")), fontsize=7, loc="center", pad=3)
