@@ -32,7 +32,7 @@ FAMILY = {
     "middle": ("middle window", "#00b894", "D"),
     "late": ("late window", "#f2a600", "^"),
     "interval": ("published interval", "#ee7fac", "P"),
-    "stop": ("norm stop (ours)", "#008a17", "X"),
+    "stop": ("shift stop (ours)", "#008a17", "X"),
     "ib": ("IB-CFG", "#6a4ce2", "v"),
     "ib_cheap": ("IB-CFG, reduced cost (ours)", "#6a4ce2", "v"),          # same family, same colour
 }
@@ -177,7 +177,7 @@ def frontier(n=500):
 # ----------------------------------------------------------------------------------------------
 # What equal compute means: every U-Net evaluation of one image per policy, from the logs of the test runs
 # ----------------------------------------------------------------------------------------------
-def schedules(budget=50, families=("cfg", "early", "middle", "late", "interval", "ib", "ib_cheap")):
+def schedules(budget=50, families=("cfg", "early", "middle", "late", "interval", "ib", "ib_cheap", "stop")):
     """One row per policy with the same number of cells. Lower cells: prediction with the prompt, at every step. Upper
     cells: prediction without the prompt, dark where it guides the image, outlined where it is computed but not used."""
     specs = {s["family"]: s for s in load_block(paths.CONFIGS / "test_main.yaml") if s["budget"] == budget}

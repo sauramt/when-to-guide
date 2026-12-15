@@ -25,7 +25,7 @@ from wtg import paths, policies                                  # noqa: E402
 
 LOG_BETAS = [5, 5.5, 6, 6.5, 7, 7.5, 8, 9, 10]
 COSINES = [0.991, 0.993, 0.999, 0.9995, 0.9998, 0.99998]         # the first two are the published thresholds
-NORMS = [0.2, 0.3, 0.4, 0.5, 0.6, 0.7]                           # r of the norm stop rule G_i < r max_{j <= i} G_j
+STOPS = [("norm", r) for r in (0.3, 0.5, 0.7)] + [("shift", r) for r in (0.1, 0.15, 0.2, 0.3, 0.5)]     # stop rules of AdaptivePolicy
 
 
 def load(run):
@@ -48,14 +48,6 @@ def replay(policy, signals, timesteps):
     return policy.onset.copy(), policy.end.copy(), nfe
 
 
-def noise_levels(timesteps):
-    """sigma_t = sqrt((1 - abar_t) / abar_t) of SD 1.5 at every sampling step and after the last one (DDIM ends at t = 0)."""
-    beta = np.linspace(0.00085 ** 0.5, 0.012 ** 0.5, 1000) ** 2           # the "scaled linear" schedule of SD 1.5 and SDXL
-    abar = np.cumprod(1 - beta)
-    sigma = np.sqrt((1 - abar) / abar)
-    return np.r_[sigma[timesteps], sigma[0]]
-
-
 def displacement(signals, timesteps):
     """Direct effect of guidance on the image at every step, per unit of gamma - 1, shape (images, steps).
 
@@ -63,7 +55,7 @@ def displacement(signals, timesteps):
     eps(y) + (gamma - 1) (eps(y) - eps(0)), so it moves z by (gamma - 1) |sigma' - sigma| |eps(y) - eps(0)|, or per
     latent dimension |sigma' - sigma| sqrt(G). The change of the later predictions is not included.
     """
-    return np.abs(np.diff(noise_levels(timesteps))) * np.sqrt(signals[:, :, 2])
+    return np.abs(np.diff(policies.noise_levels(timesteps))) * np.sqrt(signals[:, :, 2])
 
 
 def icc(x):
@@ -201,13 +193,16 @@ if __name__ == "__main__":
                              "only_first_step": float((end == 1).mean())}
         print(f"cos >= {c}: mean {end.mean():.1f}, median {np.median(end):.0f}, stops after the first step in {(end == 1).mean():.0%}")
 
-    print("\nnorm stop rule on the constantly guided trajectory, guidance from the first step: guided steps and cost")
-    out["norm_stop"] = {}
-    for r in NORMS:
-        _, end, nfe = replay(policies.AdaptivePolicy(7.5, stop=("norm", r)), sig1, t)
-        out["norm_stop"][str(r)] = {"guided_mean": float(end.mean()), "guided_std": float(end.std()), "nfe": float(nfe.mean()),
-                                    "q10": float(np.quantile(end, 0.1)), "q50": float(np.median(end)), "q90": float(np.quantile(end, 0.9))}
-        print(f"r = {r}: {end.mean():.1f} +- {end.std():.1f} guided steps, C = {nfe.mean():.1f}")
+    print("\nstop rules on the constantly guided trajectory, guidance from the first step: guided steps and cost")
+    out["stop_rules"] = {}
+    shift = displacement(sig1, t)
+    for kind, r in STOPS:
+        _, end, nfe = replay(policies.AdaptivePolicy(7.5, stop=(kind, r)), sig1, t)
+        kept = np.array([shift[b, :e].sum() / shift[b].sum() for b, e in enumerate(end)])
+        out["stop_rules"][f"{kind}-{r}"] = {"guided_mean": float(end.mean()), "guided_std": float(end.std()), "nfe": float(nfe.mean()),
+                                            "q10": float(np.quantile(end, 0.1)), "q50": float(np.median(end)), "q90": float(np.quantile(end, 0.9)),
+                                            "shift_kept": float(kept.mean())}
+        print(f"{kind:5s} r = {r}: {end.mean():.1f} +- {end.std():.1f} guided steps, C = {nfe.mean():.1f}, {kept.mean():.0%} of the direct shift kept")
 
     # 6. The signals themselves: mean and quantiles over the images at every step, for the figure.
     out["signals"] = {}

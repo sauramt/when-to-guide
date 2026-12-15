@@ -35,6 +35,7 @@ from wtg import paths, policies                                  # noqa: E402
 BUDGETS = (50, 20, 38)                                                    # in this order: the main table comes first
 EXAMPLES = [1256, 1259, 1269, 1276, 1252, 1265, 1213, 1231, 1286, 1293]   # prompts of the demo, as in demo/app.py
 FIXED = ("cfg", "early", "middle", "late", "interval")                    # families whose schedule is known in advance
+OURS = ("early_p", "stop", "ib_cheap")                                    # cheaper variants; early_p = early window of tuned length
 
 
 def tag(policy):
@@ -116,21 +117,23 @@ def cost_per_step(chosen):
 if __name__ == "__main__":
     sel = json.load(open(paths.RESULTS / "selection.json"))
     setting = {f: next(c["policy"] for c in s["candidates"] if c["run"] == s["chosen"]) for f, s in sel.items()}
-    cheap_run = sel["ib_cheap"]["chosen"]
+    ours = [f for f in OURS if f in setting]
+    if "early_p" in ours and setting["early_p"] == setting["early"]:      # the tuned length is the default one: nothing to add
+        ours.remove("early_p")
 
     def at(family, budget, **extra):
         """The policy of a family at a budget."""
         policy = setting[family]
         steps = (fixed_steps(policy, budget, extra.get("scheduler", "ddim")) if policy["policy"] != "ib"
-                 else adaptive_steps(cheap_run, budget))
+                 else adaptive_steps(sel[family]["chosen"], budget))
         return run(family, budget, steps, policy, **extra)
 
     default = {"policy": "cfg", "gamma": 7.5}                              # what most users of SD 1.5 run
     ib = run("ib", 50, 25, setting["ib"])
-    main50 = [*(at(f, 50) for f in FIXED), at("ib_cheap", 50), ib, run("default", 50, 25, default)]
+    main50 = [*(at(f, 50) for f in FIXED), *(at(f, 50) for f in ours), ib, run("default", 50, 25, default)]
     main = [*main50]
     for b in BUDGETS[1:]:
-        main += [*(at(f, b) for f in FIXED), at("ib_cheap", b)]
+        main += [at(f, b) for f in (*FIXED, *ours)]
     main += [run("none", 25, 25, {"policy": "none"}), run("none", 50, 50, {"policy": "none"})]
     shuffled = {"policy": "given_onset", "gamma": setting["ib"]["gamma"], "source": ib["id"], "shuffle": True}
     main.append({**run("ib_shuffled", 50, 25, shuffled), "id": ib["id"] + "_shuffled"})
@@ -142,23 +145,23 @@ if __name__ == "__main__":
                                  "test_main.yaml, so its 500 images per policy are reused and 500 are added."],
           {"split": "test", "n": 1000, "scheduler": "ddim"}, main50 + control)
     write("test_dpm.yaml", ["Robustness check: the policies at 20 U-Net evaluations per image with DPM-Solver++(2M) instead of DDIM."],
-          {"split": "test", "n": 500}, [at(f, 20, scheduler="dpm") for f in (*FIXED, "ib_cheap")])
+          {"split": "test", "n": 500}, [at(f, 20, scheduler="dpm") for f in (*FIXED, *ours)])
     write("test_schedules.yaml", ["Increasing guidance weights (Muse, MDT, Wang et al.) with the same mean weight as the tuned constant CFG."],
           {"split": "test", "n": 500, "scheduler": "ddim"},
           [run(f, 50, 25, {"policy": f, "gamma": setting["cfg"]["gamma"]}) for f in ("linear", "cosine")])
     write("test_diversity.yaml", ["Three more seeds per prompt for the diversity metric (LPIPS between the images of one prompt)."],
           {"split": "test", "n": 100, "samples": [1, 2, 3], "scheduler": "ddim"}, [r for r in main50 if r["family"] != "default"])
 
-    timing = [run("none", 25, 25, {"policy": "none"}), at("cfg", 50), at("early", 38), at("early", 50), ib, at("ib_cheap", 50)]
+    timing = [run("none", 25, 25, {"policy": "none"}), at("cfg", 50), at("early", 38), at("early", 50), ib, *(at(f, 50) for f in ours)]
     write("timing.yaml", ["Policies to time on an idle GPU: python scripts/benchmark.py configs/timing.yaml"], {"split": "val"}, timing)
 
-    demo = [at(f, b, prefix="demo") for b in (20, 50) for f in (*FIXED, "ib_cheap")]
+    demo = [at(f, b, prefix="demo") for b in (20, 50) for f in (*FIXED, *ours)]
     demo.append(run("none", 25, 25, {"policy": "none"}, prefix="demo"))
     write("demo.yaml", ["Images of the static gallery (demo/make_gallery.py): the example prompts of demo/app.py."],
           {"split": "spare", "prompts": EXAMPLES, "scheduler": "ddim"}, demo)
 
     # The chosen settings, for the demo and for readers of the repository.
-    table = {f: {"policy": setting[f], "cost_per_step": cost_per_step(sel[f]["chosen"])} for f in (*FIXED, "ib", "ib_cheap")}
+    table = {f: {"policy": setting[f], "cost_per_step": cost_per_step(sel[f]["chosen"])} for f in (*FIXED, "ib", *ours)}
     table["none"] = {"policy": {"policy": "none"}, "cost_per_step": 1.0}
     text = "# Settings chosen on the validation prompts (scripts/select_settings.py); cost_per_step = U-Net evaluations per step.\n"
     text += "".join(f"{f}: {yaml.safe_dump(v, default_flow_style=True, sort_keys=False, width=10_000).strip()}\n" for f, v in table.items())

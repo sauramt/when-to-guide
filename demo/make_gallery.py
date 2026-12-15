@@ -26,8 +26,10 @@ from wtg import data, paths                                      # noqa: E402
 from wtg.data import load_block                                  # noqa: E402
 
 NAMES = {"cfg": "Constant CFG", "early": "Early window", "middle": "Middle window", "late": "Late window",
-         "interval": "Published interval", "ib_cheap": "IB-CFG, reduced cost (ours)", "none": "No guidance"}
-COLOURS = {"cfg": "#257de0", "early": "#f47230", "middle": "#00b894", "late": "#f2a600", "interval": "#ee7fac", "ib_cheap": "#6a4ce2", "none": "#666666"}
+         "interval": "Published interval", "ib_cheap": "IB-CFG, reduced cost (ours)", "early_p": "Early window, tuned length",
+         "stop": "Shift stop (ours)", "none": "No guidance"}
+COLOURS = {"cfg": "#257de0", "early": "#f47230", "middle": "#00b894", "late": "#f2a600", "interval": "#ee7fac", "ib_cheap": "#6a4ce2", "early_p": "#b04a12",
+           "stop": "#008a17", "none": "#666666"}
 SIZE, QUALITY = 320, 82                                                   # pixels and JPEG quality of the embedded images
 
 STYLE = """

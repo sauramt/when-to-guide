@@ -108,6 +108,14 @@ def timestep_window(gamma, t_on, t_off):
 # ----------------------------------------------------------------------------------------------
 # Adaptive policies
 # ----------------------------------------------------------------------------------------------
+def noise_levels(timesteps):
+    """sigma_t = sqrt((1 - abar_t) / abar_t) of SD 1.5 at every sampling step and after the last one (DDIM ends at t = 0)."""
+    beta = np.linspace(0.00085 ** 0.5, 0.012 ** 0.5, 1000) ** 2           # the "scaled linear" schedule of SD 1.5 and SDXL
+    abar = np.cumprod(1 - beta)
+    sigma = np.sqrt((1 - abar) / abar)
+    return np.r_[sigma[timesteps], sigma[0]]
+
+
 class AdaptivePolicy:
     """Guidance whose start, and optionally whose end, is decided per image from the two predictions.
 
@@ -126,6 +134,11 @@ class AdaptivePolicy:
         ("cos", c)     stop when cos_i >= c                              (Adaptive Guidance, Castillo et al., AAAI 2025)
         ("norm", r)    stop when G_i < r * max_{j <= i} G_j              (guidance direction has shrunk)
         ("time", t)    no guidance at timesteps <= t                     (fixed late stop, known in advance)
+        ("shift", r)   stop when s_i < r * max_{j <= i} s_j              (ours: guidance no longer moves the image much)
+        ("shiftabs", c)  stop when N s_i < c                             (the same with an absolute limit)
+    Here s_i = |sigma_{i+1} - sigma_i| sqrt(G_i) is the direct shift of the image by guidance at step i, per latent
+    dimension and per unit of gamma - 1: a DDIM step is z' = z + (sigma' - sigma) eps with z = x_t / sqrt(abar_t). The
+    step sizes are known in advance and shrink as 1 / N, so N s_i does not depend on the number of steps.
     """
 
     adaptive = True
@@ -141,7 +154,8 @@ class AdaptivePolicy:
         self.on = np.zeros(batch, bool)                    # guidance has been switched on
         self.off = np.zeros(batch, bool)                   # guidance has been switched off for good
         self.streak = np.zeros(batch, int)                 # consecutive measured steps with D above the threshold
-        self.g_max = np.zeros(batch)                       # running maximum of G over the guided steps
+        self.v_max = np.zeros(batch)                       # running maximum of G or of the shift over the guided steps
+        self.step_size = np.abs(np.diff(noise_levels(self.t)))         # |sigma_{i+1} - sigma_i|
         self.onset = np.full(batch, -1)                    # first guided step (-1 = never guided), for the logs
         self.end = np.full(batch, len(self.t))             # first step after guidance was stopped (N = never stopped)
 
@@ -169,10 +183,14 @@ class AdaptivePolicy:
             self.on[new] = True
             self.onset[new] = i                            # both branches are known here: guide from this very step
         w = np.where(self.on[rows], self.gamma, 1.0)
-        if self.stop is not None and self.stop[0] in ("cos", "norm"):
-            self.g_max[rows] = np.where(self.on[rows], np.maximum(self.g_max[rows], sig["G"]), 0.0)
+        if self.stop is not None and self.stop[0] != "time":
             kind, value = self.stop
-            fire = sig["cos"] >= value if kind == "cos" else sig["G"] < value * self.g_max[rows]
+            if kind == "cos":
+                fire = sig["cos"] >= value
+            else:
+                v = sig["G"] if kind == "norm" else self.step_size[i] * np.sqrt(sig["G"])
+                self.v_max[rows] = np.where(self.on[rows], np.maximum(self.v_max[rows], v), 0.0)
+                fire = v * len(self.t) < value if kind == "shiftabs" else v < value * self.v_max[rows]
             stopped = rows[self.on[rows] & fire]
             self.off[stopped] = True                       # takes effect at the next step
             self.end[stopped] = i + 1

@@ -33,7 +33,7 @@ OUT = paths.OUT / "tables"
 BLOCKS = ("test_main.yaml", "test_extended.yaml", "test_dpm.yaml", "test_schedules.yaml", "test_diversity.yaml")
 NAMES = {"none": "no guidance", "cfg": "constant CFG", "default": r"constant CFG, default $\gamma$", "linear": "linear schedule", "cosine": "cosine schedule", "early": "early window",
          "middle": "middle window", "late": "late window", "interval": "published interval", "ib": "IB-CFG (published)", "ib_shuffled": "IB-CFG, shuffled onsets",
-         "ib_cheap": "IB-CFG, reduced cost (ours)", "stop": "norm stop (ours)"}
+         "ib_cheap": "IB-CFG, reduced cost (ours)", "early_p": "early window, tuned length", "stop": "shift stop (ours)"}
 ORDER = list(NAMES)
 PER_IMAGE = ("clip", "pick", "hps")                                       # higher is better; KID: lower is better
 
@@ -141,6 +141,8 @@ def columns(*names):
 
 def setting(policy):
     """A setting of an adaptive policy in words, for the table of the validation runs."""
+    if policy["policy"] == "window":
+        return rf"{policy['pos']} window, $p = {policy['p']:g}$"
     if policy["policy"] == "timestep_window":
         return rf"fixed window ${policy['t_off']:g} < t \le {policy['t_on']:g}$"
     parts = []
@@ -154,7 +156,7 @@ def setting(policy):
         parts.append(f"$k = {policy['k']}$")
     if policy.get("stop"):
         kind, value = policy["stop"]
-        parts.append({"time": rf"stop at $t \le {value:g}$", "norm": f"stop at $r = {value:g}$", "cos": f"stop at cosine {value:g}"}[kind])
+        parts.append({"time": rf"stop at $t \le {value:g}$", "norm": f"stop at $G$ ratio {value:g}", "shift": f"stop at shift ratio {value:g}", "shiftabs": f"stop at shift {value:g}", "cos": f"stop at cosine {value:g}"}[kind])
     return ", ".join(parts)
 
 
@@ -162,7 +164,7 @@ def selection_table(sel):
     """Validation results of the adaptive policies: every candidate, with the chosen ones in bold."""
     lines = [r"\begin{tabular}{@{}lrrrrr@{}}", r"\toprule",
              r"Setting & $N$ & $C$ & CLIP & PickScore & $\Delta$ PickScore [95\,\% CI] \\", r"\midrule"]
-    for family in ("ib", "ib_cheap", "stop"):
+    for family in ("ib", "ib_cheap", "early_p", "stop"):
         for c in sel.get(family, {}).get("candidates", []):
             steps = read_json(paths.RESULTS / c["run"] / "gen.json")["steps"]
             d, lo, hi = c["pick_diff"]
@@ -187,7 +189,8 @@ def replay_macros(r):
     m |= {f"recross-{lb}": pct(v) for lb, v in r["recross"].items()}
     m |= {f"probe-{lb}-{k}": f"{v['nfe']:.1f}" for lb, row in r["probe"].items() for k, v in row.items()}
     m |= {f"share-{t}-{w}": pct(v) for t, row in r["displacement_share"].items() for w, v in row.items()}
-    m |= {f"norm-{k}-{q}": f"{v[q + '_mean' if q == 'guided' else q]:.1f}" for k, v in r.get("norm_stop", {}).items() for q in ("guided", "nfe")}
+    for k, v in r.get("stop_rules", {}).items():
+        m |= {f"{k}-guided": f"{v['guided_mean']:.1f}", f"{k}-std": f"{v['guided_std']:.1f}", f"{k}-nfe": f"{v['nfe']:.1f}", f"{k}-kept": pct(v["shift_kept"])}
     m |= {f"ag-{c}-first": pct(v["only_first_step"]) for c, v in r["ag"].items()}
     c = r["cross"]
     m |= {"cross-sd-min": f"{min(c['sd_over_mean_G']):.1f}", "cross-sd-max": f"{max(c['sd_over_mean_G']):.1f}",

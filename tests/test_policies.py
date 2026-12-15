@@ -138,6 +138,28 @@ def test_stop_rules():
     assert policy.end[0] == N - 3 and info["nfe"][0] == N + N - 3
 
 
+def test_shift_stop_rule():
+    """s_i = |sigma_{i+1} - sigma_i| sqrt(G_i): guidance stops after the first step whose shift is below the limit."""
+    t = np.arange(961, 0, -40)                                            # the 25 DDIM steps of SD 1.5
+    N, rows = len(t), np.arange(3)
+    sigma = policies.noise_levels(t)
+    abar = np.cumprod(1 - np.linspace(0.00085 ** 0.5, 0.012 ** 0.5, 1000) ** 2)
+    assert len(sigma) == N + 1 and np.allclose(sigma[:-1] ** 2, (1 - abar[t]) / abar[t]) and sigma[-1] < sigma[-2]
+    G = np.stack([np.full(N, 1e-4), np.full(N, 4e-4), np.linspace(1e-4, 9e-4, N)])          # two constant gaps and a growing one
+    shift = np.abs(np.diff(sigma)) * np.sqrt(G)
+    for kind, value in (("shift", 0.2), ("shiftabs", 0.1)):
+        policy = policies.AdaptivePolicy(7.5, stop=(kind, value))
+        policy.start(3, t)
+        for i in range(N):
+            on = rows[policy.needs_uncond(i)]
+            if len(on):
+                policy.weights(i, on, {"D": np.ones(len(on)), "cos": np.zeros(len(on)), "G": G[on, i]})
+        limit = value * np.maximum.accumulate(shift, 1) if kind == "shift" else np.full_like(shift, value / N)
+        assert policy.end.tolist() == [int(np.argmax(shift[b] < limit[b])) + 1 for b in range(3)]
+        assert (policy.end[0] == policy.end[1]) == (kind == "shift")      # only the relative rule ignores the size of G
+        assert policy.end[2] > policy.end[0]                              # a growing gap keeps guidance on for longer
+
+
 def test_patience_and_pooling():
     a = np.array([[1.5, 1.0, 1.5, 1.5, 1.5, 1.5]])                        # above, below, above, above, ...
     policy = policies.AdaptivePolicy(7.5, log_beta=0, patience=2)

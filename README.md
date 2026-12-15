@@ -26,6 +26,7 @@ one U-Net evaluation, any other step needs two. The cost of an image is the numb
 | P5 | IB-CFG (Gao et al., NeurIPS 2026) | from the first step where `D = (‖eps(y)‖² − ‖eps(0)‖²) / n` crosses `exp(−log β*)` | 2N |
 | P6 | IB-probe (ours): the unconditional pass is run only every k-th step before the switch-on | as P5, with a delay below k steps | measured |
 | P7 | IB-window (ours): P6 plus a stop rule | from the switch-on to the stop | measured |
+| stop | shift stop (ours): no waiting, guidance ends when its direct shift of the image, `abs(σ' − σ) ‖eps(y) − eps(0)‖`, has become small | from the first step to the stop | N + guided steps |
 | control | IB-CFG with the switch-on steps shuffled between prompts | same steps and cost as P5, other images | 2N |
 | P8 | IB-calibrated (ours): fixed window set by the typical IB switch-on and stop on validation prompts | fixed timestep window | N + guided steps |
 
@@ -84,6 +85,7 @@ scripts/    download_assets.py, check_correctness.py        setup and test again
             generate.py, evaluate.py, run_blocks.sh         images and scores of a block
             replay.py, select_settings.py, make_test_blocks.py   analysis and choice of the settings on validation prompts
             make_tables.py, make_figures.py, benchmark.py   tables, figures and timings
+            export_images.py, compare_images.py             example images; distance to the image of constant CFG
 demo/       app.py (interactive page), make_gallery.py (static page)
 tests/      unit tests with a dummy U-Net
 ```

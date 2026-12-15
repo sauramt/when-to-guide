@@ -43,8 +43,10 @@ POLICIES = {
     "Published interval": ("interval", "#ee7fac"),
     "IB-CFG (published)": ("ib", "#6a4ce2"),
     "IB-CFG, reduced cost (ours)": ("ib_cheap", "#6a4ce2"),
+    "Shift stop (ours)": ("stop", "#008a17"),
     "No guidance": ("none", "#666666"),
 }
+POLICIES = {name: v for name, v in POLICIES.items() if v[0] in SELECTED}          # only what has been tuned
 DEFAULT = ["Constant CFG", "Early window", "Late window", "IB-CFG, reduced cost (ours)"]
 SLOTS = 4                                                        # images per row
 # Example prompts: captions of the spare split (no experiment uses them), chosen by their text only, for variety.
