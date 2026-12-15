@@ -75,6 +75,10 @@ The page generates the same prompt from the same initial noise with several poli
 of steps or with the same number of U-Net evaluations. Below every image it shows which steps were guided and what the image
 cost. `python demo/make_gallery.py` writes a static page with prepared examples (`demo/gallery.html`) that opens without Python.
 
+`python demo/make_blind_test.py` writes `demo/blind_test.html`, a page for a blind comparison by people: random prompts, two
+images from the same noise, random sides. It saves the votes as a file, and `python scripts/blind_votes.py votes/*.json`
+counts them and checks how often PickScore agrees.
+
 ## Layout
 
 ```
@@ -87,7 +91,7 @@ scripts/    download_assets.py, check_correctness.py        setup and test again
             guidance_shift.py, adaptivity.py                what explains the scores; whether IB-CFG adapts to the prompt
             make_tables.py, make_figures.py, benchmark.py   tables, figures and timings
             export_images.py, compare_images.py             example images; distance to the image of constant CFG
-demo/       app.py (interactive page), make_gallery.py (static page)
+demo/       app.py (interactive page), make_gallery.py (static page), make_blind_test.py (votes of people)
 tests/      unit tests with a dummy U-Net
 ```
 

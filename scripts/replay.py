@@ -165,7 +165,8 @@ if __name__ == "__main__":
     for lb in LOG_BETAS:                                                  # share of images whose D falls back below the threshold
         above = D >= math.exp(-lb)
         first = np.where(above.any(1), above.argmax(1), N)
-        out["recross"][str(lb)] = float(np.mean([not above[b, f:].all() for b, f in enumerate(first) if f < N]))
+        # only the first 80 % of the steps: at the last ones D goes to zero for every image
+        out["recross"][str(lb)] = float(np.mean([not above[b, f:N * 4 // 5].all() for b, f in enumerate(first) if f < N * 4 // 5 - 1]))
     print("\nshare of images whose D falls below the threshold again after the first crossing:",
           {k: round(v, 2) for k, v in out["recross"].items()})
 

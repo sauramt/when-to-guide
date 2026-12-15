@@ -1,6 +1,8 @@
 # Large or generated files: images, features, datasets, weights
 outputs/
 data/
+demo/gallery.html
+demo/blind_test.html
 *.safetensors
 *.ckpt
 *.pt
