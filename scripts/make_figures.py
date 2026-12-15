@@ -141,10 +141,12 @@ def gamma():
             a.plot(best["gamma"], best[key], marker="o", ms=10.5, mfc="none", mec=INK, mew=0.9, ls="none")
     limit = r[fams[0]]["reference_clip"] - 0.5
     ax[1].axhline(limit, color=SOFT, lw=1, dashes=(6, 4))
-    ax[1].text(14, limit, "selection limit", fontsize=6.5, color=SOFT, ha="right", va="bottom")
+    ax[1].annotate("selection\nlimit", (1, limit), xycoords=("axes fraction", "data"), xytext=(3, 0), textcoords="offset points",
+                   fontsize=6.5, color=SOFT, ha="left", va="center", annotation_clip=False)
+    weights = sorted({c["gamma"] for f in fams for c in r[source[f]]["candidates"]})
     for a, name in zip(ax, ("PickScore", "CLIP score")):
-        a.set(xlabel="guidance weight γ", ylabel=name, xticks=[5, 7.5, 11, 14])
-        a.set_xticklabels(["5", "7.5", "11", "14"])
+        a.set(xlabel="guidance weight γ", ylabel=name, xticks=weights)
+        a.set_xticklabels([f"{g:g}" for g in weights])
     fig.legend(*ax[0].get_legend_handles_labels(), loc="outside lower center", ncols=min(len(fams), 3), columnspacing=1.6)
     save(fig, "gamma")
 

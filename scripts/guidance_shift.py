@@ -28,7 +28,6 @@ import sys
 from pathlib import Path
 
 import numpy as np
-import yaml
 from scipy.optimize import curve_fit
 from scipy.stats import spearmanr
 
@@ -38,8 +37,8 @@ from wtg.data import load_block                                  # noqa: E402
 from wtg.policies import SIGNALS, noise_levels                   # noqa: E402
 
 SCORES = ("pick", "clip", "hps")
-FITTED = ("cfg", "early", "middle", "late")                               # families of the first sweep, and the unguided runs
-NEW = ("interval", "ib_gamma")                                            # scored after the curve had been fitted
+FITTED = ("signals.yaml", "val_gamma.yaml")                               # 17 runs: no guidance, constant CFG and the half windows
+NEW = ("val_interval_gamma.yaml", "val_gamma_edge.yaml", "val_ib_gamma.yaml", "val_ib_beta.yaml")      # scored afterwards
 
 
 def shift(run, n):
@@ -51,6 +50,11 @@ def shift(run, n):
         G = np.nan_to_num(g["signals"][rows][..., SIGNALS.index("G")])    # not logged where only one branch was evaluated
     move = np.abs(np.diff(noise_levels(t)))                               # |sigma_{i+1} - sigma_i|
     return (extra * move * np.sqrt(G)).sum(1), extra.mean(1)
+
+
+def family(policy):
+    """Family of a policy, as named in the figures."""
+    return {"cfg": "cfg", "none": "none", "timestep_window": "interval", "ib": "ib"}.get(policy["policy"], policy.get("pos", policy["policy"]))
 
 
 def row(run, family, n):
@@ -92,6 +96,11 @@ def analyse(rows, new=()):
                 for r in (*rows, *new):
                     r[f"{k}_mean_curve"] = float(curve(r["shift"], *p))            # all images with the mean shift
                     r[f"{k}_image_curve"] = float(curve(r["images"], *q).mean())   # every image with its own shift
+                fit["image_residual_sd"] = float(np.std([r[k] - r[f"{k}_image_curve"] for r in rows]))
+                for f in sorted({r["family"] for r in new}):              # errors on the runs that the curve has not seen
+                    part = [r for r in new if r["family"] == f]
+                    rms = lambda kind: float(np.sqrt(np.mean([(r[k] - r[f"{k}_{kind}"]) ** 2 for r in part])))
+                    fit[f"new_{f}"] = {"runs": len(part), "rms_mean_curve": rms("mean_curve"), "rms_image_curve": rms("image_curve")}
     for r in (*rows, *new):
         r.pop("images")                                                   # too long for the JSON file
     return out
@@ -113,10 +122,10 @@ def show(name, r):
 
 
 if __name__ == "__main__":
-    families = yaml.safe_load(open(paths.CONFIGS / "selection.yaml", encoding="utf8"))["families"]
     scored = lambda run: (paths.RESULTS / run / "scores.npz").exists()
-    sweep = lambda names: [row(r, {"ib_gamma": "ib"}.get(f, f), 100) for f in names for r in families[f]["runs"] if scored(r)]
-    out = {"val": analyse([row("val_N25_none", "none", 100), *sweep(FITTED)], sweep(NEW))}
+    sweep = lambda blocks: [row(s["id"], family(s["policy"]), 100) for s in
+                            {s["id"]: s for b in blocks if (paths.CONFIGS / b).exists() for s in load_block(paths.CONFIGS / b)}.values() if scored(s["id"])]
+    out = {"val": analyse(sweep(FITTED), sweep(NEW))}
     show("validation prompts", out["val"])
 
     specs = {s["id"]: s for b in ("test_main.yaml", "test_tradeoff.yaml", "test_schedules.yaml") if (paths.CONFIGS / b).exists()

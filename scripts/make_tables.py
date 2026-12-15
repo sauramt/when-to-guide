@@ -284,6 +284,10 @@ def shift_macros(r):
                 f, key = v[f"{x}:{k}"], f"shift-{part}-{name}-{k}"
                 m |= {f"{key}-rho": f"{f['spearman_fitted']:.3f}", f"{key}-rhoall": f"{f['spearman']:.3f}",
                       f"{key}-sd": f"{f['residual_sd']:.{digits}f}", f"{key}-scale": f"{f['scale']:.2f}"}
+                for fam in ("interval", "ib", "middle", "late"):          # blind predictions, per family
+                    if f"new_{fam}" in f:
+                        e = f[f"new_{fam}"]
+                        m |= {f"{key}-{fam}-rms": f"{e['rms_mean_curve']:.2f}", f"{key}-{fam}-rmsimages": f"{e['rms_image_curve']:.2f}"}
                 if "new_error_rms" in f:
                     m |= {f"{key}-newrms": f"{f['new_error_rms']:.{digits}f}", f"{key}-newmean": f"{f['new_error_mean']:+.{digits}f}"}
         for p in v["runs"]:                                               # e.g. shift-val-cfg_g7.5, shift-val-ib7_g14-pick-images
