@@ -19,9 +19,9 @@ import matplotlib.pyplot as plt                                  # noqa: E402
 import numpy as np                                               # noqa: E402
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from generate import load_block                                  # noqa: E402
-from make_tables import Run                                      # noqa: E402
+from make_tables import Run                                      # noqa: E402  (scripts/ is on the path of the script)
 from wtg import data, paths                                      # noqa: E402
+from wtg.data import load_block                                  # noqa: E402
 
 OUT = paths.OUT / "figures"
 INK, SOFT, GRID, AXIS = "#191919", "#666666", "#e7e7e7", "#c2c2c2"          # text, secondary text, grid, axis lines
@@ -32,6 +32,7 @@ FAMILY = {
     "middle": ("middle window", "#00b894", "D"),
     "late": ("late window", "#f2a600", "^"),
     "interval": ("published interval", "#ee7fac", "P"),
+    "stop": ("norm stop (ours)", "#008a17", "X"),
     "ib": ("IB-CFG", "#6a4ce2", "v"),
     "ib_cheap": ("IB-CFG, reduced cost (ours)", "#6a4ce2", "v"),          # same family, same colour
 }
@@ -62,6 +63,11 @@ def load(name):
 # ----------------------------------------------------------------------------------------------
 # Signals of IB-CFG and Adaptive Guidance along the trajectory (validation prompts)
 # ----------------------------------------------------------------------------------------------
+def marker_size(marker):
+    """The plus and the cross have less area than the other markers at the same size."""
+    return 7 if marker in "PX" else plt.rcParams["lines.markersize"]
+
+
 def band(a, x, q, colour, scale=1.0, label=None):
     """Median line over the bands that contain 50 % and 80 % of the images."""
     a.fill_between(x, scale * np.array(q["q10"]), scale * np.array(q["q90"]), color=colour, alpha=0.12, lw=0)
@@ -120,16 +126,16 @@ def cosine():
 def gamma():
     """PickScore and CLIP score against the guidance weight; the chosen weight of every family is ringed."""
     r = load("selection.json")
-    source = {f: "ib_gamma" if f == "ib" else f for f in FAMILY if f != "ib_cheap"}      # the IB sweep has its own entry
+    source = {f: "ib_gamma" if f == "ib" else f for f in FAMILY if f not in ("ib_cheap", "stop")}      # the IB sweep has its own entry
     fams = [f for f in source if source[f] in r]
-    fig, ax = plt.subplots(1, 2, figsize=(6.0, 2.2), constrained_layout=True)
+    fig, ax = plt.subplots(1, 2, figsize=(6.0, 2.6), constrained_layout=True)
     for f in fams:
         label, colour, marker = FAMILY[f]
         sweep = r[source[f]]
         rows = sorted(sweep["candidates"], key=lambda c: c["gamma"])
         g = [c["gamma"] for c in rows]
         for a, key in zip(ax, ("pick", "clip")):
-            a.plot(g, [c[key] for c in rows], color=colour, marker=marker, mec="white", mew=0.8, label=label)
+            a.plot(g, [c[key] for c in rows], color=colour, marker=marker, ms=marker_size(marker), mec="white", mew=0.8, label=label)
             best = next(c for c in rows if c["run"] == sweep["chosen"])
             a.plot(best["gamma"], best[key], marker="o", ms=10.5, mfc="none", mec=INK, mew=0.9, ls="none")
     limit = r[fams[0]]["reference_clip"] - 0.5
@@ -138,7 +144,7 @@ def gamma():
     for a, name in zip(ax, ("PickScore", "CLIP score")):
         a.set(xlabel="guidance weight γ", ylabel=name, xticks=[5, 7.5, 11, 14])
         a.set_xticklabels(["5", "7.5", "11", "14"])
-    ax[0].legend(loc="best")
+    fig.legend(*ax[0].get_legend_handles_labels(), loc="outside lower center", ncols=min(len(fams), 3), columnspacing=1.6)
     save(fig, "gamma")
 
 
@@ -151,12 +157,12 @@ def frontier(n=500):
     runs = [(s["family"], Run(s, n)) for s in specs]
     fig, ax = plt.subplots(1, 3, figsize=(6.6, 2.35), constrained_layout=True)
     for a, (key, title) in zip(ax, (("pick", "(a) PickScore"), ("hps", "(b) HPSv2.1"), ("clip", "(c) CLIP score"))):
-        for f in ("cfg", "early", "middle", "late", "interval", "ib_cheap"):
+        for f in ("cfg", "early", "middle", "late", "interval", "stop", "ib_cheap"):
             pts = sorted((r.nfe, float(r.score[key].mean())) for g, r in runs if g == f)
             if not pts:
                 continue
             label, colour, marker = FAMILY[f]
-            a.plot(*zip(*pts), color=colour, marker=marker, mec="white", mew=0.8, label=label, zorder=3 if f != "cfg" else 4)
+            a.plot(*zip(*pts), color=colour, marker=marker, ms=marker_size(marker), mec="white", mew=0.8, label=label, zorder=3 if f != "cfg" else 4)
         for g, r in runs:                                                 # the published method is a single point
             if g == "ib":
                 a.plot(r.nfe, r.score[key].mean(), color="white", marker="v", mec=FAMILY["ib"][1], mew=1.3, ls="none",

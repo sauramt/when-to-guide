@@ -19,8 +19,9 @@ import numpy as np
 import torch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from generate import load_block, versions                        # noqa: E402
+from generate import versions                                    # noqa: E402  (scripts/ is on the path of the script)
 from wtg import data, paths, policies                            # noqa: E402
+from wtg.data import load_block                                  # noqa: E402
 from wtg.sampler import sample                                   # noqa: E402
 from wtg.sd import SD15                                          # noqa: E402
 

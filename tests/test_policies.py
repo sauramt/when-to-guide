@@ -167,13 +167,23 @@ def test_given_onset_control(tmp_path, monkeypatch):
     monkeypatch.setattr(policies.paths, "RESULTS", tmp_path)              # a fake finished run with known onsets
     (tmp_path / "src").mkdir()
     onset = np.array([0, 3, -1, 5])
-    np.savez(tmp_path / "src" / "gen.npz", j=np.array([10, 11, 12, 13]), onset=onset, weights=np.ones((4, 8)))
+    np.savez(tmp_path / "src" / "gen.npz", j=np.array([10, 11, 12, 13]), s=np.zeros(4, int), onset=onset, weights=np.ones((4, 8)))
     policy = policies.GivenOnset(7.5, "src")
     policy.start(2, np.arange(8)[::-1], items=np.array([11, 12]))
     assert policy.onset.tolist() == [3, 8]                                # -1 (never) becomes N = 8
     assert policy.needs_uncond(2).tolist() == [False, False] and policy.needs_uncond(3).tolist() == [True, False]
     shuffled = policies.GivenOnset(7.5, "src", shuffle=True, seed=1)
     assert sorted(shuffled.table.values()) == [0, 3, 5, 8]                # the same steps, given to other prompts
+    # a source run that is extended later (more prompts, extra seeds) must not change the steps of the first block
+    rng = np.random.default_rng(0)
+    for n in (6, 12):
+        steps = np.random.default_rng(5).integers(0, 8, 12)[:n]
+        np.savez(tmp_path / "src" / "gen.npz", j=np.r_[np.arange(n), np.arange(3)], s=np.r_[np.zeros(n, int), np.ones(3, int)],
+                 onset=np.r_[steps, rng.integers(0, 8, 3)], weights=np.ones((n + 3, 8)))
+        table = policies.GivenOnset(7.5, "src", shuffle=True, block=6).table
+        assert sorted(table.values()) == sorted(steps.tolist())
+        first = [table[j] for j in range(6)] if n == 6 else first
+    assert [table[j] for j in range(6)] == first
 
 
 def test_one_policy_per_image_and_step_callback():

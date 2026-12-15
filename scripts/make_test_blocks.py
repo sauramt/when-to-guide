@@ -45,6 +45,12 @@ def tag(policy):
         return f"tw{policy['t_on']:g}-{policy['t_off']:g}" + g
     if policy["policy"] == "ib":
         parts = [f"ib{policy['log_beta']:g}" if policy.get("log_beta") is not None else "ibon"]
+        if policy.get("stat", "D") != "D":                                # statistic other than the published one
+            parts.append(policy["stat"])
+        if policy.get("pooled"):
+            parts.append("pooled")
+        if policy.get("patience", 1) != 1:
+            parts.append(f"p{policy['patience']}")
         if policy.get("k", 1) != 1:
             parts.append(f"k{policy['k']}")
         if policy.get("stop"):
@@ -129,7 +135,8 @@ if __name__ == "__main__":
     write("test_main.yaml", ["Test experiments on the first 500 test prompts (j = 200 .. 699)."],
           {"split": "test", "n": 500, "scheduler": "ddim"}, main)
 
-    extended = [{**r, "n": 1000} for r in main50]                          # same ids: the first 500 images are reused
+    control = [r for r in main if r["family"] == "ib_shuffled" or (r["family"], r["budget"]) == ("none", 50)]
+    extended = [{**r, "n": 1000} for r in main50 + control]                # same ids: the first 500 images are reused
     extended += [{**r, "n": 100, "samples": [1, 2, 3]} for r in main50 if r["family"] != "default"]
     extended += [at(f, 20, scheduler="dpm", n=500) for f in (*FIXED, "ib_cheap")]
     write("test_extended.yaml", ["Test experiments, second stage: all 1,000 test prompts at 50 U-Net evaluations per image, three more",

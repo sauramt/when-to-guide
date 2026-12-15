@@ -9,12 +9,16 @@ are shuffled once with a fixed seed and numbered j = 0, 1, 2, ...:
     spare  j = 1200 ...       examples for the demo, never used in an experiment
 The split is stored in configs/prompts.json, so the experiments do not depend on the COCO download.
 
+`load_block` reads an experiment block (configs/README.md).
+
 The seed of image j is j, whatever the policy: every policy starts from the same noise, and comparisons are paired.
 Extra seeds for the diversity metric are j + 10000 * s.
 """
 
 import json
 import random
+
+import yaml
 
 from . import paths
 
@@ -43,6 +47,12 @@ def load(split, n=None, start=0):
     lo, hi = SPLITS[split]
     rows = [r for r in rows if lo <= r["j"] < hi]
     return rows[start:None if n is None else start + n]
+
+
+def load_block(path):
+    """Read a block file and fill in the defaults of every run."""
+    block = yaml.safe_load(open(path, encoding="utf8"))
+    return [{**block.get("defaults", {}), **run} for run in block["runs"]]
 
 
 def seed(j, s=0):

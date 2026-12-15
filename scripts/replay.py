@@ -24,7 +24,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from wtg import paths, policies                                  # noqa: E402
 
 LOG_BETAS = [5, 5.5, 6, 6.5, 7, 7.5, 8, 9, 10]
-COSINES = [0.991, 0.993, 0.999, 0.9995, 0.9998]                  # the first two are the published thresholds
+COSINES = [0.991, 0.993, 0.999, 0.9995, 0.9998, 0.99998]         # the first two are the published thresholds
+NORMS = [0.2, 0.3, 0.4, 0.5, 0.6, 0.7]                           # r of the norm stop rule G_i < r max_{j <= i} G_j
 
 
 def load(run):
@@ -117,6 +118,15 @@ def prompt_or_noise(N):
     return out
 
 
+def rank_correlation(a, b):
+    """Spearman correlation of two samples with ties (Pearson correlation of the average ranks)."""
+    def ranks(x):
+        values, index, count = np.unique(x, return_inverse=True, return_counts=True)
+        return (np.cumsum(count) - (count - 1) / 2)[index]
+    a, b = ranks(a), ranks(b)
+    return float(np.corrcoef(a, b)[0, 1]) if a.std() > 0 and b.std() > 0 else float("nan")
+
+
 def describe(onset, N):
     """Summary of a set of switch-on steps; images that are never guided count as N in the quantiles."""
     x = np.where(onset < 0, N, onset)
@@ -191,6 +201,14 @@ if __name__ == "__main__":
                              "only_first_step": float((end == 1).mean())}
         print(f"cos >= {c}: mean {end.mean():.1f}, median {np.median(end):.0f}, stops after the first step in {(end == 1).mean():.0%}")
 
+    print("\nnorm stop rule on the constantly guided trajectory, guidance from the first step: guided steps and cost")
+    out["norm_stop"] = {}
+    for r in NORMS:
+        _, end, nfe = replay(policies.AdaptivePolicy(7.5, stop=("norm", r)), sig1, t)
+        out["norm_stop"][str(r)] = {"guided_mean": float(end.mean()), "guided_std": float(end.std()), "nfe": float(nfe.mean()),
+                                    "q10": float(np.quantile(end, 0.1)), "q50": float(np.median(end)), "q90": float(np.quantile(end, 0.9))}
+        print(f"r = {r}: {end.mean():.1f} +- {end.std():.1f} guided steps, C = {nfe.mean():.1f}")
+
     # 6. The signals themselves: mean and quantiles over the images at every step, for the figure.
     out["signals"] = {}
     for name, s in (("none", sig0), ("cfg", sig1)):
@@ -217,6 +235,17 @@ if __name__ == "__main__":
     print("\ncross term of D, unguided: standard deviation / mean of G between", np.round(min(out["cross"]["sd_over_mean_G"]), 1), "and",
           np.round(max(out["cross"]["sd_over_mean_G"]), 1), "; share of the variance of D:", np.round(min(out["cross"]["variance_share"]), 2), "to",
           np.round(max(out["cross"]["variance_share"]), 2))
+    #    Its mean over the images should be zero for an ideal model; and what would the rule do with G instead of D?
+    out["cross"]["mean"] = {name: (s[:, :, 0] - s[:, :, 2]).mean(0).tolist() for name, s in (("none", sig0), ("cfg", sig1))}
+    out["cross"]["se"] = {name: ((s[:, :, 0] - s[:, :, 2]).std(0, ddof=1) / np.sqrt(B)).tolist() for name, s in (("none", sig0), ("cfg", sig1))}
+    out["cross"]["mean_G"] = {name: s[:, :, 2].mean(0).tolist() for name, s in (("none", sig0), ("cfg", sig1))}
+    out["onset_G"], out["onset_rank_correlation"] = {}, {}
+    print("\nswitch-on step when G is compared with the threshold, and its rank correlation with the published rule (D)")
+    for lb in LOG_BETAS:
+        by_d, by_g = first_crossing(D, math.exp(-lb)), first_crossing(sig0[:, :, 2], math.exp(-lb))
+        out["onset_G"][str(lb)] = g = describe(np.where(by_g == N, -1, by_g), N)
+        out["onset_rank_correlation"][str(lb)] = c = rank_correlation(by_d, by_g)
+        print(f"log b* = {lb:4.1f}: median {g['median']:.0f} [{g['q25']:.0f}, {g['q75']:.0f}], never {g['never']:.1%}; correlation {c:+.2f}")
     if (paths.RESULTS / "val_N25_none_seeds" / "gen.npz").exists():
         out["prompt_or_noise"] = prompt_or_noise(N)
     lo, hi = sig0[:, :, 1].min(), sig0[:, :, 1].max()

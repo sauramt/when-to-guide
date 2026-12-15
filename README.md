@@ -21,10 +21,12 @@ one U-Net evaluation, any other step needs two. The cost of an image is the numb
 | P0 | no guidance | nowhere | N |
 | P1 | constant CFG | every step | 2N |
 | P2, P3 | linear / cosine increasing weight, same mean weight as P1 | every step but the first | 2N − 1 |
-| W | fixed window covering a fraction p of the steps | early, middle or late block | N(1 + p) |
+| W | fixed window covering a fraction p of the steps (early = Step AG) | early, middle or late block | N(1 + p) |
+| interval | the interval published for SDXL (Kynkäänniemi et al.), which has the noise schedule of SD 1.5 | noise level 0.28 < σ ≤ 5.42, i.e. 72 < t ≤ 812 | about 1.75N |
 | P5 | IB-CFG (Gao et al., NeurIPS 2026) | from the first step where `D = (‖eps(y)‖² − ‖eps(0)‖²) / n` crosses `exp(−log β*)` | 2N |
 | P6 | IB-probe (ours): the unconditional pass is run only every k-th step before the switch-on | as P5, with a delay below k steps | measured |
 | P7 | IB-window (ours): P6 plus a stop rule | from the switch-on to the stop | measured |
+| control | IB-CFG with the switch-on steps shuffled between prompts | same steps and cost as P5, other images | 2N |
 | P8 | IB-calibrated (ours): fixed window set by the typical IB switch-on and stop on validation prompts | fixed timestep window | N + guided steps |
 
 All policies share the sampler, the prompts and the initial noise of every image, so comparisons are paired. Policies are
@@ -51,10 +53,26 @@ python -m pytest -q tests                              # policies and sampler, C
 python scripts/check_correctness.py                    # our sampler against the diffusers pipeline
 bash scripts/run_blocks.sh configs/signals.yaml        # generate + score one block of experiments
 python scripts/replay.py                               # switch-on and switch-off steps from the logged signals
+python scripts/select_settings.py                      # guidance weight and settings of every policy (validation prompts)
+python scripts/make_test_blocks.py                     # write the test blocks from the selected settings
+bash scripts/run_blocks.sh configs/test_main.yaml configs/test_extended.yaml
+python scripts/make_tables.py && python scripts/make_figures.py
 ```
 
 An interrupted block continues where it stopped when the same command is run again. The blocks and their format are
 described in [`configs/README.md`](configs/README.md).
+
+## Demo
+
+```bash
+python demo/app.py                  # web page on http://localhost:7860, needs the GPU
+python demo/app.py --selftest       # generate one image per mode without opening the page
+python demo/app.py --fake           # try the interface without Stable Diffusion
+```
+
+The page generates the same prompt from the same initial noise with several policies side by side, either with the same number
+of steps or with the same number of U-Net evaluations. Below every image it shows which steps were guided and what the image
+cost. `python demo/make_gallery.py` writes a static page with prepared examples (`demo/gallery.html`) that opens without Python.
 
 ## Layout
 
@@ -62,7 +80,11 @@ described in [`configs/README.md`](configs/README.md).
 wtg/        policies.py (what to guide), sampler.py (denoising loop with a variable batch and cost counting),
             sd.py (Stable Diffusion 1.5), data.py (COCO prompts, splits, seeds), metrics.py, paths.py
 configs/    experiment blocks and the prompt split
-scripts/    download_assets.py, check_correctness.py, generate.py, evaluate.py, run_blocks.sh, replay.py
+scripts/    download_assets.py, check_correctness.py        setup and test against the diffusers pipeline
+            generate.py, evaluate.py, run_blocks.sh         images and scores of a block
+            replay.py, select_settings.py, make_test_blocks.py   analysis and choice of the settings on validation prompts
+            make_tables.py, make_figures.py, benchmark.py   tables, figures and timings
+demo/       app.py (interactive page), make_gallery.py (static page)
 tests/      unit tests with a dummy U-Net
 ```
 

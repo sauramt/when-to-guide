@@ -25,13 +25,14 @@ from pathlib import Path
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from generate import load_block                                  # noqa: E402
-from wtg import metrics, paths                                   # noqa: E402
+from wtg import paths                                            # noqa: E402
+from wtg.data import load_block                                  # noqa: E402
+from wtg.stats import paired_ci                                  # noqa: E402
 
 OUT = paths.OUT / "tables"
 NAMES = {"none": "no guidance", "cfg": "constant CFG", "default": r"constant CFG, default $\gamma$", "early": "early window",
-         "middle": "middle window", "late": "late window", "ib": "IB-CFG (published)", "ib_shuffled": "IB-CFG, shuffled onsets",
-         "ib_cheap": "IB-CFG, reduced cost (ours)"}
+         "middle": "middle window", "late": "late window", "interval": "published interval", "ib": "IB-CFG (published)", "ib_shuffled": "IB-CFG, shuffled onsets",
+         "ib_cheap": "IB-CFG, reduced cost (ours)", "stop": "norm stop (ours)"}
 ORDER = list(NAMES)
 PER_IMAGE = ("clip", "pick", "hps")                                       # higher is better; KID: lower is better
 
@@ -71,7 +72,7 @@ class Run:
         """Paired differences to a reference run: metric -> (difference, low, high)."""
         common = np.intersect1d(self.j, ref.j)
         a, b = np.searchsorted(self.j, common), np.searchsorted(ref.j, common)
-        out = {k: metrics.paired_ci(self.score[k][a], ref.score[k][b]) for k in PER_IMAGE}
+        out = {k: paired_ci(self.score[k][a], ref.score[k][b]) for k in PER_IMAGE}
         if self.kid is not None and ref.kid is not None and self.n == ref.n:
             d = np.array([self.h[j] - ref.h[j] for j in common])
             half = 1.96 * d.std(ddof=1) / len(d) ** 0.5
@@ -80,7 +81,7 @@ class Run:
         if f.exists() and g.exists():
             with np.load(f) as x, np.load(g) as y:
                 if np.array_equal(x["j"], y["j"]):
-                    out["lpips"] = metrics.paired_ci(x["lpips"], y["lpips"])
+                    out["lpips"] = paired_ci(x["lpips"], y["lpips"])
         return out
 
 
@@ -137,6 +138,43 @@ def columns(*names):
     return [table[n] for n in names]
 
 
+def setting(policy):
+    """A setting of an adaptive policy in words, for the table of the validation runs."""
+    if policy["policy"] == "timestep_window":
+        return rf"fixed window ${policy['t_off']:g} < t \le {policy['t_on']:g}$"
+    parts = []
+    if policy.get("log_beta") is not None:
+        parts.append(rf"${policy.get('stat', 'D')}$, $\log\beta^* = {policy['log_beta']:g}$")
+    if policy.get("pooled"):
+        parts.append("mean of 4 images")
+    if policy.get("patience", 1) > 1:
+        parts.append(f"{policy['patience']} crossings")
+    if policy.get("k", 1) > 1:
+        parts.append(f"$k = {policy['k']}$")
+    if policy.get("stop"):
+        kind, value = policy["stop"]
+        parts.append({"time": rf"stop at $t \le {value:g}$", "norm": f"stop at $r = {value:g}$", "cos": f"stop at cosine {value:g}"}[kind])
+    return ", ".join(parts)
+
+
+def selection_table(sel):
+    """Validation results of the adaptive policies: every candidate, with the chosen ones in bold."""
+    lines = [r"\begin{tabular}{@{}lrrrrr@{}}", r"\toprule",
+             r"Setting & $N$ & $C$ & CLIP & PickScore & $\Delta$ PickScore [95\,\% CI] \\", r"\midrule"]
+    for family in ("ib", "ib_cheap", "stop"):
+        for c in sel.get(family, {}).get("candidates", []):
+            steps = read_json(paths.RESULTS / c["run"] / "gen.json")["steps"]
+            d, lo, hi = c["pick_diff"]
+            cells = [setting(c["policy"]), str(steps), f"{c['nfe']:.1f}", f"{c['clip']:.2f}", f"{c['pick']:.3f}", f"${d:+.3f}$ [${lo:+.3f}$, ${hi:+.3f}$]"]
+            if c["run"] == sel[family]["chosen"]:
+                cells[0] = r"\textbf{" + cells[0] + "}"
+            lines.append(" & ".join(cells) + r" \\")
+        if family in sel:
+            lines.append(r"\midrule")
+    lines[-1] = r"\bottomrule"
+    return "\n".join(lines + [r"\end{tabular}"]) + "\n"
+
+
 if __name__ == "__main__":
     OUT.mkdir(parents=True, exist_ok=True)
     specs = [r for b in ("test_main.yaml", "test_extended.yaml") if (paths.CONFIGS / b).exists() for r in load_block(paths.CONFIGS / b)]
@@ -174,6 +212,12 @@ if __name__ == "__main__":
                 macros |= {f"{key}-d{k}": f"{x:+.{digits}f}", f"{key}-d{k}-ci": f"[{lo:+.{digits}f}, {hi:+.{digits}f}]"}
                 row |= {f"d_{k}": x, f"d_{k}_lo": lo, f"d_{k}_hi": hi}
             csv_rows.append(row)
+
+    sel = read_json(paths.RESULTS / "selection.json")
+    if sel:
+        (OUT / "selection.tex").write_text(selection_table(sel), encoding="utf8", newline="\n")
+        for f, v in sel.items():
+            macros |= {f"val-{f}-pick": f"{c['pick']:.3f}" for c in v["candidates"] if c["run"] == v["chosen"]}
 
     # Numbers for the text: \num{main-early-pick} prints the value; an unknown key is a visible error in the PDF.
     text = ("% Written by scripts/make_tables.py: do not edit.\n"

@@ -24,8 +24,8 @@ import numpy as np
 import torch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from generate import load_block                                  # noqa: E402  (scripts/ is on the path of the script)
 from wtg import data, metrics, paths                             # noqa: E402
+from wtg.data import load_block                                  # noqa: E402
 
 DEVICE = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 PER_IMAGE = ("clip", "pick", "hps")

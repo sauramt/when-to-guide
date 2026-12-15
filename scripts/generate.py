@@ -26,19 +26,13 @@ from pathlib import Path
 
 import numpy as np
 import torch
-import yaml
 from PIL import Image
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))      # make the wtg package importable from anywhere
 from wtg import data, paths, policies                            # noqa: E402
+from wtg.data import load_block                                  # noqa: E402
 from wtg.sampler import sample                                   # noqa: E402
 from wtg.sd import MODEL_ID, SD15                                # noqa: E402
-
-
-def load_block(path):
-    """Read a block file and fill in the defaults of every run."""
-    block = yaml.safe_load(open(path, encoding="utf8"))
-    return [{**block.get("defaults", {}), **run} for run in block["runs"]]
 
 
 def versions():

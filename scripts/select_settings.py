@@ -22,7 +22,8 @@ import numpy as np
 import yaml
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from wtg import metrics, paths                                   # noqa: E402
+from wtg import paths                                            # noqa: E402
+from wtg.stats import paired_ci                                  # noqa: E402
 
 
 def scores(run, n):
@@ -56,7 +57,7 @@ if __name__ == "__main__":
         for run in spec["runs"]:
             s = scores(run, n)
             policy = json.load(open(paths.RESULTS / run / "gen.json"))["policy"]
-            d, lo, hi = metrics.paired_ci(s["pick"], ref["pick"])          # paired difference to the reference
+            d, lo, hi = paired_ci(s["pick"], ref["pick"])          # paired difference to the reference
             rows.append({"run": run, "gamma": policy.get("gamma", 1.0), "nfe": s["nfe"], "clip": float(s["clip"].mean()),
                          "pick": float(s["pick"].mean()), "hps": float(s["hps"].mean()), "pick_diff": [d, lo, hi], "policy": policy})
         best = choose(rows, {"clip": float(ref["clip"].mean())}, cfg["clip_margin"])

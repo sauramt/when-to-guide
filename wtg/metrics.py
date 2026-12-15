@@ -201,15 +201,6 @@ def fid(fake, real_mean, real_cov):
 # ----------------------------------------------------------------------------------------------
 # Paired statistics
 # ----------------------------------------------------------------------------------------------
-def paired_ci(a, b, level=0.95, n_boot=10_000, seed=0):
-    """Mean of a - b over images and its percentile-bootstrap confidence interval (images resampled in pairs)."""
-    d = np.asarray(a, float) - np.asarray(b, float)
-    rng = np.random.default_rng(seed)
-    means = d[rng.integers(0, len(d), (n_boot, len(d)))].mean(1)
-    lo, hi = np.quantile(means, [(1 - level) / 2, (1 + level) / 2])
-    return float(d.mean()), float(lo), float(hi)
-
-
 @torch.no_grad()
 def lpips_diversity(groups, device, size=256):
     """Mean LPIPS (AlexNet) over the pairs of images of each group (same prompt, different seeds), one value per group."""

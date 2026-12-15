@@ -21,9 +21,9 @@ import numpy as np
 from PIL import Image
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path[:0] = [str(ROOT), str(ROOT / "scripts")]
-from generate import load_block                                  # noqa: E402
+sys.path.insert(0, str(ROOT))
 from wtg import data, paths                                      # noqa: E402
+from wtg.data import load_block                                  # noqa: E402
 
 NAMES = {"cfg": "Constant CFG", "early": "Early window", "middle": "Middle window", "late": "Late window",
          "interval": "Published interval", "ib_cheap": "IB-CFG, reduced cost (ours)", "none": "No guidance"}

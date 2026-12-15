@@ -190,13 +190,16 @@ class GivenOnset:
 
     adaptive = False
 
-    def __init__(self, gamma, source, shuffle=False, seed=0):
+    def __init__(self, gamma, source, shuffle=False, seed=0, block=500):
         self.gamma = gamma
         with np.load(paths.RESULTS / source / "gen.npz") as g:
-            j, onset, N = g["j"], g["onset"].copy(), g["weights"].shape[1]
-        onset[onset < 0] = N                                              # never switched on: no guided step
-        if shuffle:
-            onset = np.random.default_rng(seed).permutation(onset)
+            first = g["s"] == 0                                           # extra seeds of the source run are not used
+            order = np.argsort(g["j"][first])
+            j, onset, N = g["j"][first][order], g["onset"][first][order], g["weights"].shape[1]
+        onset = np.where(onset < 0, N, onset)                             # never switched on: no guided step
+        if shuffle:                                                       # within blocks of 500 prompts, so a run that is
+            for b in range(0, len(onset), block):                         # extended later keeps its first assignment
+                onset[b:b + block] = np.random.default_rng(seed + b).permutation(onset[b:b + block])
         self.table = dict(zip(j.tolist(), onset.tolist()))                # prompt number -> switch-on step
 
     def start(self, batch, timesteps, items=None):
