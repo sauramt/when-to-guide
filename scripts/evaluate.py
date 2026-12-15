@@ -77,7 +77,9 @@ def summarise(run, kid, real_stats):
     sc = stored(res / "scores.npz", ("j", "s") + PER_IMAGE)
     ft = stored(FEATURES / f"{run['id']}.npz", ("j", "s", "f"))
     first = sc["s"] == 0                                                  # one image per prompt for the main metrics
-    out = {"id": run["id"], "n": int(first.sum()), "nfe": json.load(open(res / "gen.json"))["nfe_mean"]}
+    with np.load(res / "gen.npz") as g:
+        nfe = float(g["nfe"][g["s"] == 0].mean())
+    out = {"id": run["id"], "n": int(first.sum()), "nfe": nfe}
     for k in PER_IMAGE:
         v = sc[k][first]
         out[k], out[k + "_se"] = float(v.mean()), float(v.std(ddof=1) / len(v) ** 0.5)

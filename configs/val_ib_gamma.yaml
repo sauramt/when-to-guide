@@ -1,0 +1,10 @@
+# Guidance weight of IB-CFG (P5, as published: both branches at every step) on the first 100 validation prompts.
+# The threshold is set to log beta* = 7 for this sweep: on the 200 unguided validation trajectories (scripts/replay.py)
+# it switches guidance on at step 4 of 25 in the median, between the values that rarely switch on (log beta* = 6: 21 %
+# of the prompts are never guided) and those that are almost constant CFG (log beta* = 8: 45 % start at step 0).
+defaults: {split: val, n: 100, steps: 25, scheduler: ddim}
+runs:
+  - {id: val_N25_ib7_g7.5, policy: {policy: ib, gamma: 7.5, log_beta: 7}}
+  - {id: val_N25_ib7_g11,  policy: {policy: ib, gamma: 11, log_beta: 7}}
+  - {id: val_N25_ib7_g14,  policy: {policy: ib, gamma: 14, log_beta: 7}}
+  - {id: val_N25_ib7_g5,   policy: {policy: ib, gamma: 5, log_beta: 7}}

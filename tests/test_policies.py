@@ -161,3 +161,32 @@ def test_make_from_configuration():
     assert p.k == 2 and p.stop == ("norm", 0.5) and math.isclose(p.threshold, math.exp(-6.5))
     with pytest.raises(TypeError):
         policies.make({"policy": "cfg", "gamma": 7.5, "unknown": 1})
+
+
+def test_given_onset_control(tmp_path, monkeypatch):
+    monkeypatch.setattr(policies.paths, "RESULTS", tmp_path)              # a fake finished run with known onsets
+    (tmp_path / "src").mkdir()
+    onset = np.array([0, 3, -1, 5])
+    np.savez(tmp_path / "src" / "gen.npz", j=np.array([10, 11, 12, 13]), onset=onset, weights=np.ones((4, 8)))
+    policy = policies.GivenOnset(7.5, "src")
+    policy.start(2, np.arange(8)[::-1], items=np.array([11, 12]))
+    assert policy.onset.tolist() == [3, 8]                                # -1 (never) becomes N = 8
+    assert policy.needs_uncond(2).tolist() == [False, False] and policy.needs_uncond(3).tolist() == [True, False]
+    shuffled = policies.GivenOnset(7.5, "src", shuffle=True, seed=1)
+    assert sorted(shuffled.table.values()) == [0, 3, 5, 8]                # the same steps, given to other prompts
+
+
+def test_one_policy_per_image_and_step_callback():
+    N = 10
+    a = np.array([[1.5] * N, [1.5] * N, [1.0] * 4 + [1.5] * 6])
+    parts = [policies.constant(7.5), policies.window(7.5, "early", 0.5), policies.AdaptivePolicy(7.5, log_beta=0, k=2)]
+    z_all, info, _ = run(policies.PerImage(parts), a)
+    for b, part in enumerate(parts):                                      # same result as three separate runs
+        z, one, _ = run(part, a[b:b + 1])
+        assert np.allclose(z_all[b], z[0]) and info["nfe"][b] == one["nfe"][0]
+        assert (info["weights"][b] == one["weights"][0]).all()
+    seen = []
+    sd = DummySD(a[:1])
+    emb = torch.full((1, 77, 768), 1.0)
+    sample(sd, emb, torch.zeros(1, 4, 64, 64), policies.constant(7.5), N, on_step=lambda i, x, eps, info: seen.append((i, int(info["nfe"][0]))))
+    assert seen == [(i, 2 * (i + 1)) for i in range(N)]                   # called once per step, after counting the cost

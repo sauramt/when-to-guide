@@ -1,0 +1,8 @@
+# Candidates of every policy family for scripts/select_settings.py. All runs use validation prompts only.
+reference: val_N25_cfg_g7.5        # constant CFG with the default guidance weight of Stable Diffusion 1.5
+clip_margin: 0.5                   # a setting may lose at most this much CLIP score against the reference
+families:
+  cfg:    {n: 100, runs: [val_N25_cfg_g5, val_N25_cfg_g7.5, val_N25_cfg_g11, val_N25_cfg_g14]}
+  early:  {n: 100, runs: [val_N33_early_g5, val_N33_early_g7.5, val_N33_early_g11, val_N33_early_g14]}
+  middle: {n: 100, runs: [val_N33_middle_g5, val_N33_middle_g7.5, val_N33_middle_g11, val_N33_middle_g14]}
+  late:   {n: 100, runs: [val_N33_late_g5, val_N33_late_g7.5, val_N33_late_g11, val_N33_late_g14]}

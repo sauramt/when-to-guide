@@ -73,7 +73,7 @@ def generate(sd, run, pool, batch_default):
         t0 = time.time()
         emb = sd.encode([r["prompt"] for r in part])
         noise = sd.noise([data.seed(k, s) for k in j])                    # the same noise for every policy
-        z, info = sample(sd, emb, noise, policy, run["steps"], run.get("scheduler", "ddim"))
+        z, info = sample(sd, emb, noise, policy, run["steps"], run.get("scheduler", "ddim"), items=j)
         images = sd.decode(z)
         seconds = time.time() - t0                                        # encoding + denoising + decoding
         jobs = [pool.submit(save_png, im, out / f"{k:05d}_s{s}.png") for k, im in zip(j, images)]

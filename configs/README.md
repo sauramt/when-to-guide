@@ -26,6 +26,7 @@ runs:
 | `window` | `gamma`, `pos` (`early`, `middle`, `late`), `p` = guided fraction of the steps | N(1 + p) |
 | `timestep_window` | `gamma`, `t_on`, `t_off`: guided where `t_off < t <= t_on` | N + guided steps |
 | `ib` | `gamma`, `log_beta` (onset threshold, `null` = on from the start), `k` (probe every k-th step), `stop` (`[cos, c]`, `[norm, r]` or `[time, t]`), `pooled`, `patience` | measured per image |
+| `given_onset` | `gamma`, `source` (a finished `ib` run), `shuffle` (give every prompt the switch-on step of another one) | N + guided steps |
 
 `prompts.json` holds the prompts (COCO 2017 validation captions, CC BY 4.0) with their split; it is built by `python -m wtg.data`.
 The blocks that start with `val_` tune parameters on the validation prompts only; `selected.yaml` records the chosen values.

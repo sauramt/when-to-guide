@@ -23,11 +23,16 @@ Policies
     AdaptivePolicy  guidance switches on when D crosses a threshold (IB-CFG, Gao et al., NeurIPS 2026: P5), optionally
                     probing the unconditional branch only every k-th step before that (P6) and switching guidance off
                     again with a stop rule (P7). With no onset rule and a cosine stop it is Adaptive Guidance.
+    GivenOnset      the switch-on step of every image is read from a finished run, optionally shuffled between the
+                    prompts: a control for whether IB-CFG picks the right step for the right prompt
+    PerImage        a different policy for every image of the batch (the demo)
 """
 
 import math
 
 import numpy as np
+
+from . import paths
 
 
 # ----------------------------------------------------------------------------------------------
@@ -42,8 +47,9 @@ class Schedule:
         self.fn = weights                     # function (N, timesteps) -> array of N weights
         self.observe = observe                # evaluate both branches at every step, only to log the signals
 
-    def start(self, batch, timesteps):
-        """Prepare for one batch: `timesteps` is the decreasing array t_0 > t_1 > ... of the sampler."""
+    def start(self, batch, timesteps, items=None):
+        """Prepare for one batch: `timesteps` is the decreasing array t_0 > t_1 > ... of the sampler, `items` the
+        prompt numbers j of the images (only GivenOnset uses them)."""
         self.batch = batch
         self.w = np.asarray(self.fn(len(timesteps), np.asarray(timesteps)), dtype=float)
         assert self.w.shape == (len(timesteps),)
@@ -126,7 +132,7 @@ class AdaptivePolicy:
         self.gamma, self.k, self.stop, self.pooled, self.patience = gamma, int(k), stop, pooled, int(patience)
         self.threshold = -np.inf if log_beta is None else math.exp(-log_beta)        # 1 / beta*
 
-    def start(self, batch, timesteps):
+    def start(self, batch, timesteps, items=None):
         self.t = np.asarray(timesteps)
         self.batch = batch
         self.on = np.zeros(batch, bool)                    # guidance has been switched on
@@ -170,6 +176,59 @@ class AdaptivePolicy:
         return w
 
 
+class GivenOnset:
+    """Weight gamma from a given switch-on step of each image to the end, gamma = 1 before it.
+
+    The steps are those recorded by a finished run of an adaptive policy (results/<source>/gen.npz). With `shuffle`,
+    every image gets the step of another, randomly chosen image: the distribution of the steps and the total compute
+    stay the same, and only the match between prompt and switch-on step is destroyed. If quality does not change, the
+    per-prompt decision of the source policy carries no information.
+    """
+
+    adaptive = False
+
+    def __init__(self, gamma, source, shuffle=False, seed=0):
+        self.gamma = gamma
+        with np.load(paths.RESULTS / source / "gen.npz") as g:
+            j, onset, N = g["j"], g["onset"].copy(), g["weights"].shape[1]
+        onset[onset < 0] = N                                              # never switched on: no guided step
+        if shuffle:
+            onset = np.random.default_rng(seed).permutation(onset)
+        self.table = dict(zip(j.tolist(), onset.tolist()))                # prompt number -> switch-on step
+
+    def start(self, batch, timesteps, items=None):
+        self.batch = batch
+        self.onset = np.array([self.table[int(j)] for j in items])
+
+    def needs_uncond(self, i):
+        return i >= self.onset
+
+    def weights(self, i, rows, sig):
+        return np.full(len(rows), float(self.gamma))
+
+
+class PerImage:
+    """A different policy for every image of the batch, so the demo can show several policies side by side in one run."""
+
+    adaptive = True                                                       # measure the signals: some part may need them
+
+    def __init__(self, parts):
+        self.parts = list(parts)
+
+    def start(self, batch, timesteps, items=None):
+        assert batch == len(self.parts)
+        for part in self.parts:
+            part.start(1, timesteps, items)
+
+    def needs_uncond(self, i):
+        return np.concatenate([part.needs_uncond(i) for part in self.parts])
+
+    def weights(self, i, rows, sig):
+        one = np.array([0])                                               # every part sees a batch of one image
+        return np.array([self.parts[b].weights(i, one, {k: v[m:m + 1] for k, v in sig.items()})[0]
+                         for m, b in enumerate(rows)])
+
+
 # ----------------------------------------------------------------------------------------------
 # Construction from a configuration
 # ----------------------------------------------------------------------------------------------
@@ -190,5 +249,6 @@ def make(spec):
         "window": window,                                                 # W(pos, p)
         "timestep_window": timestep_window,                               # P8
         "ib": AdaptivePolicy,                                             # P5, P6, P7 and Adaptive Guidance
+        "given_onset": GivenOnset,                                        # control experiment for P5
     }
     return builders[name](**spec)
