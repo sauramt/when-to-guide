@@ -175,6 +175,31 @@ def frontier(n=500):
 
 
 # ----------------------------------------------------------------------------------------------
+# Realism against preference: every policy with several guidance weights at the same compute
+# ----------------------------------------------------------------------------------------------
+def tradeoff(n=500):
+    """KID against PickScore and CLIP score at 50 U-Net evaluations per image; one curve per policy, one point per weight."""
+    specs = {s["id"]: s for b in ("test_main.yaml", "test_tradeoff.yaml") if (paths.CONFIGS / b).exists() for s in load_block(paths.CONFIGS / b)
+             if s["budget"] == 50 and s["family"] in ("cfg", "default", "early", "middle", "late", "interval")}
+    runs = [({"default": "cfg"}.get(s["family"], s["family"]), Run(s, n)) for s in specs.values() if (paths.RESULTS / s["id"] / "metrics.json").exists()]
+    runs = [(f, r) for f, r in runs if r.kid is not None]
+    fig, ax = plt.subplots(1, 2, figsize=(6.6, 2.6), constrained_layout=True)
+    for a, (key, title) in zip(ax, (("pick", "PickScore"), ("clip", "CLIP score"))):
+        for f in ("cfg", "early", "interval", "middle", "late"):
+            pts = sorted((r.spec["policy"]["gamma"], r.kid, float(r.score[key].mean())) for g, r in runs if g == f)
+            if not pts:
+                continue
+            label, colour, marker = FAMILY[f]
+            a.plot([p[1] for p in pts], [p[2] for p in pts], color=colour, marker=marker, ms=marker_size(marker), mec="white", mew=0.8, label=label)
+            for w, x, y in pts:
+                a.annotate(f"{w:g}", (x, y), (4, -8), textcoords="offset points", fontsize=6, color=SOFT)
+        a.set(xlabel="KID (×10⁻³), lower = closer to real photos", ylabel=title)
+        a.margins(0.1)
+    fig.legend(*ax[0].get_legend_handles_labels(), loc="outside lower center", ncols=5, columnspacing=1.4)
+    save(fig, "tradeoff")
+
+
+# ----------------------------------------------------------------------------------------------
 # What equal compute means: every U-Net evaluation of one image per policy, from the logs of the test runs
 # ----------------------------------------------------------------------------------------------
 def schedules(budget=50, families=("cfg", "early", "middle", "late", "interval", "ib", "ib_cheap", "stop")):
@@ -244,7 +269,7 @@ def examples(prompts=(205, 210, 216, 219), families=("cfg", "early", "middle", "
 
 
 FIGURES = {"signals": (signals, ["replay.json"]), "cosine": (cosine, ["replay.json"]), "gamma": (gamma, ["selection.json"]),
-           "schedules": (schedules, ["selection.json"]), "frontier": (frontier, ["selection.json"]), "examples": (examples, ["selection.json"])}
+           "schedules": (schedules, ["selection.json"]), "frontier": (frontier, ["selection.json"]), "tradeoff": (tradeoff, ["selection.json"]), "examples": (examples, ["selection.json"])}
 
 if __name__ == "__main__":
     for name in sys.argv[1:] or FIGURES:

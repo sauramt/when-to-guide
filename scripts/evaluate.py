@@ -8,6 +8,7 @@ For every run of the blocks whose images exist (scripts/generate.py), it compute
     results/<id>/scores.npz      per image: j, s, clip, pick, hps (wtg/metrics.py)
     cache/inception/<id>.npz     Inception features of the images, for KID and FID
     results/<id>/kid.npz         per image: j and its contribution h to the KID, for paired standard errors
+                                 (kid_first.npz: the same for the first 500 prompts of longer runs)
     results/<id>/metrics.json    means and standard errors, KID, FID (from 1,000 images), LPIPS diversity (runs with
                                  several samples per prompt), U-Net evaluations per image
 The features of the 5,000 real COCO images are computed once (cache/inception/coco_val2017.npy). If the real images are
@@ -30,6 +31,7 @@ from wtg.data import load_block                                  # noqa: E402
 DEVICE = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 PER_IMAGE = ("clip", "pick", "hps")
 FEATURES = paths.CACHE / "inception"
+FIRST = 500                                                               # KID is also stored for the first 500 prompts
 
 
 def stored(path, keys):
@@ -90,7 +92,11 @@ def summarise(run, kid, real_stats):
         f = ft["f"][keep]
         out["kid"], h = kid.terms(f)
         out["kid_se"] = float(h.std(ddof=1) / len(h) ** 0.5)
-        np.savez(res / "kid.npz", j=ft["j"][keep].astype(int), h=h)        # for paired comparisons between policies
+        js = ft["j"][keep].astype(int)                                     # sorted by prompt number
+        np.savez(res / "kid.npz", j=js, h=h)                              # for paired comparisons between policies
+        if len(f) > FIRST:                                                # the same prompts as the runs that stop there
+            out["kid_first"], h = kid.terms(f[:FIRST])
+            np.savez(res / "kid_first.npz", j=js[:FIRST], h=h)
         if len(f) >= 1000:                                                # FID is too biased below that
             out["fid"] = metrics.fid(f, *real_stats)
     samples = sorted(set(sc["s"].astype(int).tolist()))

@@ -8,3 +8,5 @@ families:
   late:   {n: 100, runs: [val_N33_late_g5, val_N33_late_g7.5, val_N33_late_g11, val_N33_late_g14]}
   interval: {n: 100, runs: [val_N29_interval_g5, val_N29_interval_g7.5, val_N29_interval_g11, val_N29_interval_g14]}
   ib_gamma: {n: 100, runs: [val_N25_ib7_g5, val_N25_ib7_g7.5, val_N25_ib7_g11, val_N25_ib7_g14]}
+  early_p: {n: 200, runs: [val_N33_early_g11, val_N38_early_p0.3_g11, val_N28_early_p0.75_g11]}
+  stop: {n: 200, runs: [val_N34_ibon_shift0.2_g11, val_N29_ibon_shift0.1_g11, val_N34_ibon_shiftabs0.1_g11]}

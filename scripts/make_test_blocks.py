@@ -13,6 +13,7 @@ Equal budgets of B = 20, 38 and 50 U-Net evaluations per image
 Output
     configs/test_main.yaml      first 500 test prompts: every policy at the three budgets, references and the control
     configs/test_extended.yaml  the B = 50 policies on all 1,000 test prompts
+    configs/test_tradeoff.yaml  other guidance weights at B = 50: the trade-off between realism and preference
     configs/test_dpm.yaml       every policy at B = 20 with DPM-Solver++(2M)
     configs/test_schedules.yaml linear and cosine weight schedules at B = 50
     configs/test_diversity.yaml three more seeds for the first 100 test prompts at B = 50
@@ -144,6 +145,12 @@ if __name__ == "__main__":
     write("test_extended.yaml", ["Test experiments at 50 U-Net evaluations per image on all 1,000 test prompts. The run ids are those of",
                                  "test_main.yaml, so its 500 images per policy are reused and 500 are added."],
           {"split": "test", "n": 1000, "scheduler": "ddim"}, main50 + control)
+    other = {"cfg": (5, 11), "early": (5, 7.5), "interval": (5, 7.5, 11), "middle": (7.5,)}                 # next to the chosen weight
+    write("test_tradeoff.yaml", ["Guidance weights next to the chosen ones, at 50 U-Net evaluations per image: they trace the trade-off between the",
+                                 "distance to real images (KID) and the preference and alignment scores. Not used for any choice."],
+          {"split": "test", "n": 500, "scheduler": "ddim"},
+          [run(f, 50, fixed_steps(setting[f], 50, "ddim"), {**setting[f], "gamma": g}) for f, weights in other.items() for g in weights
+           if g != setting[f]["gamma"]])
     write("test_dpm.yaml", ["Robustness check: the policies at 20 U-Net evaluations per image with DPM-Solver++(2M) instead of DDIM."],
           {"split": "test", "n": 500}, [at(f, 20, scheduler="dpm") for f in (*FIXED, *ours)])
     write("test_schedules.yaml", ["Increasing guidance weights (Muse, MDT, Wang et al.) with the same mean weight as the tuned constant CFG."],

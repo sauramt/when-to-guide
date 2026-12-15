@@ -30,7 +30,7 @@ from wtg.data import load_block                                  # noqa: E402
 from wtg.stats import paired_ci                                  # noqa: E402
 
 OUT = paths.OUT / "tables"
-BLOCKS = ("test_main.yaml", "test_extended.yaml", "test_dpm.yaml", "test_schedules.yaml", "test_diversity.yaml")
+BLOCKS = ("test_main.yaml", "test_tradeoff.yaml", "test_extended.yaml", "test_dpm.yaml", "test_schedules.yaml", "test_diversity.yaml")
 NAMES = {"none": "no guidance", "cfg": "constant CFG", "default": r"constant CFG, default $\gamma$", "linear": "linear schedule", "cosine": "cosine schedule", "early": "early window",
          "middle": "middle window", "late": "late window", "interval": "published interval", "ib": "IB-CFG (published)", "ib_shuffled": "IB-CFG, shuffled onsets",
          "ib_cheap": "IB-CFG, reduced cost (ours)", "early_p": "early window, tuned length", "stop": "shift stop (ours)"}
@@ -60,12 +60,14 @@ class Run:
         with np.load(folder / "gen.npz") as g:
             self.nfe = float(g["nfe"][(g["s"] == 0) & np.isin(g["j"], self.j)].mean())
         self.metrics, self.gen = read_json(folder / "metrics.json"), read_json(folder / "gen.json")
-        self.h = None
-        if (folder / "kid.npz").exists():
-            with np.load(folder / "kid.npz") as f:
-                self.h = dict(zip(f["j"].tolist(), f["h"].tolist()))      # prompt -> contribution to the KID
-        self.full = self.n == self.metrics["n"]                           # KID and FID refer to all images of the run
-        self.kid = self.metrics.get("kid") if self.full else None
+        self.full = self.n == self.metrics["n"]                           # KID and FID refer to all images of the run ...
+        file, key = ("kid.npz", "kid") if self.full else ("kid_first.npz", "kid_first")        # ... or to the first 500
+        self.h, self.kid = None, None
+        if (folder / file).exists():
+            with np.load(folder / file) as f:
+                if np.array_equal(f["j"], self.j):
+                    self.h = dict(zip(f["j"].tolist(), f["h"].tolist()))  # prompt -> contribution to the KID
+                    self.kid = self.metrics.get(key)
         self.fid = self.metrics.get("fid") if self.full else None
         self.lpips = self.metrics.get("lpips")
 
@@ -212,6 +214,8 @@ if __name__ == "__main__":
     tables, macros, csv_rows = {}, {}, []
 
     # Main table: the budget of 50 evaluations, and the two references without guidance.
+    chosen = {s["id"] for b in BLOCKS if b != "test_tradeoff.yaml" and (paths.CONFIGS / b).exists() for s in load_block(paths.CONFIGS / b)}
+    ddim = [s for s in ddim if s["id"] in chosen]                         # other guidance weights belong to the trade-off figure
     main = [s for s in ddim if s["budget"] == 50]
     none25 = [s for s in main if s["family"] == "none" and s["steps"] == 25]
     main = [s for s in main if s not in none25]
@@ -221,7 +225,7 @@ if __name__ == "__main__":
         tables[f"frontier{b}"] = (rows_of([s for s in ddim if s["budget"] == b]), columns("policy", "N", "gamma", "C", "clip", "pick", "hps", "kid"))
     # The comparison of earlier work: every policy with 25 steps, whatever it costs, against constant CFG with 25 steps.
     tables["samesteps"] = (rows_of([s for s in ddim if s["steps"] == 25 and s["family"] != "default"], n=500),
-                           columns("policy", "N", "gamma", "C", "clip", "pick", "hps"))
+                           columns("policy", "N", "gamma", "C", "clip", "pick", "hps", "kid"))
     tables["dpm"] = (rows_of([s for s in specs if s.get("scheduler") == "dpm"]), columns("policy", "N", "gamma", "C", "clip", "pick", "hps", "kid"))
 
     for name, (rows, cols) in tables.items():
