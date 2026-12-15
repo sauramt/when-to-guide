@@ -7,6 +7,7 @@ Usage
 For every run of the blocks whose images exist (scripts/generate.py), it computes what is still missing:
     results/<id>/scores.npz      per image: j, s, clip, pick, hps (wtg/metrics.py)
     cache/inception/<id>.npz     Inception features of the images, for KID and FID
+    results/<id>/kid.npz         per image: j and its contribution h to the KID, for paired standard errors
     results/<id>/metrics.json    means and standard errors, KID, FID (from 1,000 images), LPIPS diversity (runs with
                                  several samples per prompt), U-Net evaluations per image
 The features of the 5,000 real COCO images are computed once (cache/inception/coco_val2017.npy). If the real images are
@@ -85,8 +86,11 @@ def summarise(run, kid, real_stats):
         out[k], out[k + "_se"] = float(v.mean()), float(v.std(ddof=1) / len(v) ** 0.5)
     out["kid"] = out["fid"] = None
     if kid is not None:
-        f = ft["f"][ft["s"] == 0]
-        out["kid"] = kid(f)
+        keep = ft["s"] == 0
+        f = ft["f"][keep]
+        out["kid"], h = kid.terms(f)
+        out["kid_se"] = float(h.std(ddof=1) / len(h) ** 0.5)
+        np.savez(res / "kid.npz", j=ft["j"][keep].astype(int), h=h)        # for paired comparisons between policies
         if len(f) >= 1000:                                                # FID is too biased below that
             out["fid"] = metrics.fid(f, *real_stats)
     samples = sorted(set(sc["s"].astype(int).tolist()))

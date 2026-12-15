@@ -19,7 +19,9 @@ import matplotlib.pyplot as plt                                  # noqa: E402
 import numpy as np                                               # noqa: E402
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from wtg import paths                                            # noqa: E402
+from generate import load_block                                  # noqa: E402
+from make_tables import Run                                      # noqa: E402
+from wtg import data, paths                                      # noqa: E402
 
 OUT = paths.OUT / "figures"
 INK, SOFT, GRID, AXIS = "#191919", "#666666", "#e7e7e7", "#c2c2c2"          # text, secondary text, grid, axis lines
@@ -29,7 +31,9 @@ FAMILY = {
     "early": ("early window", "#f47230", "s"),
     "middle": ("middle window", "#00b894", "D"),
     "late": ("late window", "#f2a600", "^"),
+    "interval": ("published interval", "#ee7fac", "P"),
     "ib": ("IB-CFG", "#6a4ce2", "v"),
+    "ib_cheap": ("IB-CFG, reduced cost (ours)", "#6a4ce2", "v"),          # same family, same colour
 }
 plt.rcParams.update({
     "font.family": "sans-serif", "font.sans-serif": ["Segoe UI", "DejaVu Sans"], "font.size": 8, "axes.titlesize": 8.5,
@@ -58,41 +62,56 @@ def load(name):
 # ----------------------------------------------------------------------------------------------
 # Signals of IB-CFG and Adaptive Guidance along the trajectory (validation prompts)
 # ----------------------------------------------------------------------------------------------
+def band(a, x, q, colour, scale=1.0, label=None):
+    """Median line over the bands that contain 50 % and 80 % of the images."""
+    a.fill_between(x, scale * np.array(q["q10"]), scale * np.array(q["q90"]), color=colour, alpha=0.12, lw=0)
+    a.fill_between(x, scale * np.array(q["q25"]), scale * np.array(q["q75"]), color=colour, alpha=0.22, lw=0)
+    a.plot(x, scale * np.array(q["q50"]), color=colour, label=label)
+
+
 def signals():
-    """Guidance-gain statistic D, cosine, and distribution of the switch-on step of IB-CFG."""
+    """Guidance gain D of IB-CFG, its switch-on step, and how far guidance moves the image at every step."""
     r = load("replay.json")
-    N = r["steps"]
+    N, violet = r["steps"], FAMILY["ib"][1]
     x = np.arange(N)
     fig, ax = plt.subplots(1, 3, figsize=(6.6, 2.1), constrained_layout=True)
-    # (a) D on the unguided trajectory: median, and the bands that contain 50 % and 80 % of the prompts
-    s = r["signals"]["none"]["D"]
-    k = 1e3                                                               # axis in units of 1e-3
-    ax[0].fill_between(x, k * np.array(s["q10"]), k * np.array(s["q90"]), color=FAMILY["ib"][1], alpha=0.12, lw=0)
-    ax[0].fill_between(x, k * np.array(s["q25"]), k * np.array(s["q75"]), color=FAMILY["ib"][1], alpha=0.22, lw=0)
-    ax[0].plot(x, k * np.array(s["q50"]), color=FAMILY["ib"][1])
-    for lb in (6, 7):                                                     # thresholds exp(-log beta*)
-        ax[0].axhline(k * np.exp(-lb), color=SOFT, lw=1, dashes=(6, 4))
-        ax[0].text(N - 0.8, k * np.exp(-lb), f"log β* = {lb}", fontsize=6.5, color=SOFT, ha="right", va="bottom")
+    # (a) D along the unguided trajectory, with the thresholds exp(-log beta*)
+    band(ax[0], x, r["signals"]["none"]["D"], violet, 1e3)
+    for lb in (6, 7):
+        y = 1e3 * np.exp(-lb)
+        ax[0].axhline(y, color=SOFT, lw=1, dashes=(6, 4))
+        ax[0].annotate(f"log \u03b2* = {lb}", (N - 0.6, y), xytext=(0, 2), textcoords="offset points", fontsize=6.5, color=INK,
+                       ha="right", va="bottom", bbox={"fc": "white", "ec": "none", "alpha": 0.75, "pad": 0.5})
     ax[0].axhline(0, color=AXIS, lw=0.8)
-    ax[0].set(title="(a) guidance gain D", xlabel="sampling step (0 = pure noise)", ylabel="D (×10⁻³)")
-    # (b) cosine between the two predictions, unguided and guided trajectories
-    for name, colour, label in (("none", INK, "unguided"), ("cfg", FAMILY["cfg"][1], "constant CFG")):
-        c = r["signals"][name]["cos"]
-        ax[1].fill_between(x, c["q10"], c["q90"], color=colour, alpha=0.12, lw=0)
-        ax[1].plot(x, c["q50"], color=colour, label=label)
-    ax[1].legend(loc="lower left")
-    ax[1].ticklabel_format(axis="y", useOffset=False)
-    ax[1].set(title="(b) cosine of the predictions", xlabel="sampling step", ylabel="cos(ε(y), ε(∅))")
-    # (c) switch-on step of IB-CFG for two thresholds; the last bar counts prompts that are never guided
+    ax[0].set(title="(a) guidance gain D", xlabel="sampling step (0 = pure noise)", ylabel="D (\u00d710\u207b\u00b3)")
+    # (b) switch-on step for the same thresholds; the last group counts the prompts that are never guided
     width = 0.42
     for m, (lb, alpha) in enumerate((("6", 1.0), ("7", 0.45))):
         h = np.array(r["onset"][lb]["hist"]) / r["n_images"]
-        pos = np.r_[x, N + 1.5] + (m - 0.5) * width
-        ax[2].bar(pos, 100 * h, width * 0.92, color=FAMILY["ib"][1], alpha=alpha, label=f"log β* = {lb}")
-    ax[2].set_xticks([0, 5, 10, 15, 20, N + 1.5], ["0", "5", "10", "15", "20", "never"])
-    ax[2].legend(loc="upper right")
-    ax[2].set(title="(c) switch-on step of IB-CFG", xlabel="sampling step", ylabel="share of prompts (%)")
+        ax[1].bar(np.r_[x, N + 1.5] + (m - 0.5) * width, 100 * h, width * 0.92, color=violet, alpha=alpha, label=f"log \u03b2* = {lb}")
+    ax[1].set_xticks([0, 5, 10, 15, 20, N + 1.5], ["0", "5", "10", "15", "20", "never"])
+    ax[1].legend(loc="upper center")
+    ax[1].set(title="(b) switch-on step of IB-CFG", xlabel="sampling step", ylabel="share of prompts (%)")
+    # (c) direct displacement of the image by guidance, on the constantly guided trajectory
+    band(ax[2], x, r["displacement"]["cfg"], FAMILY["cfg"][1], 1e3)
+    ax[2].set(title="(c) shift caused by guidance", xlabel="sampling step", ylabel="|\u0394\u03c3| \u221aG (\u00d710\u207b\u00b3)")
+    ax[2].set_ylim(0)
     save(fig, "signals")
+
+
+def cosine():
+    """Cosine between the two predictions: it is highest at the first step, so Adaptive Guidance stops there."""
+    r = load("replay.json")
+    x = np.arange(r["steps"])
+    fig, a = plt.subplots(figsize=(3.0, 2.1), constrained_layout=True)
+    for name, colour, label in (("none", SOFT, "unguided"), ("cfg", FAMILY["cfg"][1], "constant CFG")):
+        c = r["signals"][name]["cos"]
+        a.fill_between(x, c["q10"], c["q90"], color=colour, alpha=0.14, lw=0)
+        a.plot(x, c["q50"], color=colour, label=label)
+    a.ticklabel_format(axis="y", useOffset=False)
+    a.legend(loc="lower left")
+    a.set(title="cosine of the two predictions", xlabel="sampling step (0 = pure noise)", ylabel="cosine")
+    save(fig, "cosine")
 
 
 # ----------------------------------------------------------------------------------------------
@@ -101,15 +120,17 @@ def signals():
 def gamma():
     """PickScore and CLIP score against the guidance weight; the chosen weight of every family is ringed."""
     r = load("selection.json")
-    fams = [f for f in FAMILY if f in r]
+    source = {f: "ib_gamma" if f == "ib" else f for f in FAMILY if f != "ib_cheap"}      # the IB sweep has its own entry
+    fams = [f for f in source if source[f] in r]
     fig, ax = plt.subplots(1, 2, figsize=(6.0, 2.2), constrained_layout=True)
     for f in fams:
         label, colour, marker = FAMILY[f]
-        rows = sorted(r[f]["candidates"], key=lambda c: c["gamma"])
+        sweep = r[source[f]]
+        rows = sorted(sweep["candidates"], key=lambda c: c["gamma"])
         g = [c["gamma"] for c in rows]
         for a, key in zip(ax, ("pick", "clip")):
             a.plot(g, [c[key] for c in rows], color=colour, marker=marker, mec="white", mew=0.8, label=label)
-            best = next(c for c in rows if c["run"] == r[f]["chosen"])
+            best = next(c for c in rows if c["run"] == sweep["chosen"])
             a.plot(best["gamma"], best[key], marker="o", ms=10.5, mfc="none", mec=INK, mew=0.9, ls="none")
     limit = r[fams[0]]["reference_clip"] - 0.5
     ax[1].axhline(limit, color=SOFT, lw=1, dashes=(6, 4))
@@ -121,7 +142,57 @@ def gamma():
     save(fig, "gamma")
 
 
-FIGURES = {"signals": (signals, ["replay.json"]), "gamma": (gamma, ["selection.json"])}
+# ----------------------------------------------------------------------------------------------
+# Quality against compute (test prompts)
+# ----------------------------------------------------------------------------------------------
+def frontier(n=500):
+    """Scores against the measured U-Net evaluations per image; one curve per policy over the three budgets."""
+    specs = [s for s in load_block(paths.CONFIGS / "test_main.yaml") if (paths.RESULTS / s["id"] / "metrics.json").exists()]
+    runs = [(s["family"], Run(s, n)) for s in specs]
+    fig, ax = plt.subplots(1, 3, figsize=(6.6, 2.35), constrained_layout=True)
+    for a, (key, title) in zip(ax, (("pick", "(a) PickScore"), ("hps", "(b) HPSv2.1"), ("clip", "(c) CLIP score"))):
+        for f in ("cfg", "early", "middle", "late", "interval", "ib_cheap"):
+            pts = sorted((r.nfe, float(r.score[key].mean())) for g, r in runs if g == f)
+            if not pts:
+                continue
+            label, colour, marker = FAMILY[f]
+            a.plot(*zip(*pts), color=colour, marker=marker, mec="white", mew=0.8, label=label, zorder=3 if f != "cfg" else 4)
+        for g, r in runs:                                                 # the published method is a single point
+            if g == "ib":
+                a.plot(r.nfe, r.score[key].mean(), color="white", marker="v", mec=FAMILY["ib"][1], mew=1.3, ls="none",
+                       label="IB-CFG (published)", zorder=5)
+        a.set(title=title, xlabel="U-Net evaluations per image", xticks=[20, 38, 50])
+        a.margins(x=0.08, y=0.1)
+    handles, labels = ax[0].get_legend_handles_labels()
+    fig.legend(handles, labels, loc="outside lower center", ncols=4, columnspacing=1.4, handlelength=1.8)
+    save(fig, "frontier")
+
+
+# ----------------------------------------------------------------------------------------------
+# Example images (needs the generated images, so it runs where $WTG_OUT/runs is)
+# ----------------------------------------------------------------------------------------------
+def examples(prompts=(200, 201, 202, 203), families=("cfg", "early", "middle", "late", "ib_cheap", "none"), budget=50, name="examples"):
+    """One row per prompt, one column per policy at the same budget; same initial noise in every row."""
+    from PIL import Image
+    specs = {s["family"]: s for s in load_block(paths.CONFIGS / "test_main.yaml") if s["budget"] == budget}
+    specs = {f: specs[f] for f in families if f in specs and (paths.RUNS / specs[f]["id"]).exists()}
+    text = {r["j"]: r["prompt"] for split in data.SPLITS for r in data.load(split)}
+    size = 1.1                                                            # inches per image
+    fig, ax = plt.subplots(len(prompts), len(specs), figsize=(size * len(specs), (size + 0.16) * len(prompts)), squeeze=False,
+                           gridspec_kw={"wspace": 0.03, "hspace": 0.17})
+    for m, j in enumerate(prompts):
+        for k, (f, s) in enumerate(specs.items()):
+            a = ax[m, k]
+            a.imshow(Image.open(paths.RUNS / s["id"] / f"{j:05d}_s0.png").resize((384, 384), Image.LANCZOS))
+            a.set_axis_off()
+            if m == 0:
+                a.set_title({"none": "no guidance"}.get(f, FAMILY.get(f, (f,))[0].replace(", reduced cost (ours)", ", ours")), fontsize=7, loc="center", pad=3)
+        ax[m, 0].text(0, 1.02 if m else 1.16, text[j], transform=ax[m, 0].transAxes, fontsize=6.5, color=SOFT, va="bottom")
+    save(fig, name)
+
+
+FIGURES = {"signals": (signals, ["replay.json"]), "cosine": (cosine, ["replay.json"]), "gamma": (gamma, ["selection.json"]),
+           "frontier": (frontier, ["selection.json"]), "examples": (examples, ["selection.json"])}
 
 if __name__ == "__main__":
     for name in sys.argv[1:] or FIGURES:

@@ -59,7 +59,11 @@ def generate(sd, run, pool, batch_default):
     """Generate (or complete) one run."""
     out = paths.RUNS / run["id"]
     (out / "chunks").mkdir(parents=True, exist_ok=True)
-    rows = data.load(run["split"], run["n"], run.get("start", 0))
+    if "prompts" in run:                                                  # an explicit list of prompt numbers j
+        text = {r["j"]: r for r in data.load(run["split"])}
+        rows = [text[j] for j in run["prompts"]]
+    else:
+        rows = data.load(run["split"], run["n"], run.get("start", 0))
     batch = run.get("batch", batch_default)
     policy = policies.make(run["policy"])
     samples = run.get("samples", [0])                                     # sample indices s: several seeds per prompt

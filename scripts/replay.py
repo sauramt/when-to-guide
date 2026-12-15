@@ -10,6 +10,7 @@ policy that starts late are only approximated by the constant-guidance trajector
 
 Usage: python scripts/replay.py        (reads and writes $WTG_OUT/results; prints tables)
 Output: results/replay.json            (used by scripts/make_figures.py and make_tables.py)
+The last part needs configs/signals_seeds.yaml as well (three more seeds per prompt); it is skipped without it.
 """
 
 import json
@@ -44,6 +45,76 @@ def replay(policy, signals, timesteps):
             s = signals[rows, i]
             policy.weights(i, rows, {"D": s[:, 0], "cos": s[:, 1], "G": s[:, 2]})
     return policy.onset.copy(), policy.end.copy(), nfe
+
+
+def noise_levels(timesteps):
+    """sigma_t = sqrt((1 - abar_t) / abar_t) of SD 1.5 at every sampling step and after the last one (DDIM ends at t = 0)."""
+    beta = np.linspace(0.00085 ** 0.5, 0.012 ** 0.5, 1000) ** 2           # the "scaled linear" schedule of SD 1.5 and SDXL
+    abar = np.cumprod(1 - beta)
+    sigma = np.sqrt((1 - abar) / abar)
+    return np.r_[sigma[timesteps], sigma[0]]
+
+
+def displacement(signals, timesteps):
+    """Direct effect of guidance on the image at every step, per unit of gamma - 1, shape (images, steps).
+
+    With z = x_t / sqrt(abar_t), a DDIM step is z' = z + (sigma' - sigma) eps. Guidance replaces eps(y) by
+    eps(y) + (gamma - 1) (eps(y) - eps(0)), so it moves z by (gamma - 1) |sigma' - sigma| |eps(y) - eps(0)|, or per
+    latent dimension |sigma' - sigma| sqrt(G). The change of the later predictions is not included.
+    """
+    return np.abs(np.diff(noise_levels(timesteps))) * np.sqrt(signals[:, :, 2])
+
+
+def icc(x):
+    """Share of the variance of x, shape (prompts, seeds), that is explained by the prompt: the one-way intraclass
+    correlation. 1 = the prompt decides alone, 0 = only the initial noise matters (estimates can be slightly negative)."""
+    n, k = x.shape
+    between = k * x.mean(1).var(ddof=1)                                   # mean square between prompts
+    within = x.var(axis=1, ddof=1).mean()                                 # mean square between seeds of one prompt
+    return (between - within) / (between + (k - 1) * within)
+
+
+def first_crossing(x, threshold):
+    """Switch-on step when the statistic x, shape (..., steps), must reach a threshold; N = never."""
+    above = x >= threshold
+    return np.where(above.any(-1), above.argmax(-1), x.shape[-1])
+
+
+def prompt_or_noise(N):
+    """Is the switch-on step a property of the prompt or of the initial noise? Uses four seeds of 100 prompts.
+
+    For an ideal model, eps(y) = E[noise | x_t, y] and eps(0) = E[noise | x_t], so E|eps(y)|^2 - E|eps(0)|^2 equals
+    E|eps(y) - eps(0)|^2: D and G have the same expectation. On a single image, D = G + 2 <eps(0), eps(y) - eps(0)> / n,
+    where the last term has mean zero but is much larger than G. The analysis compares the two statistics.
+    """
+    s0, _, j0 = load("val_N25_none")
+    with np.load(paths.RESULTS / "val_N25_none_seeds" / "gen.npz") as g:
+        more, j, s = g["signals"], g["j"], g["s"]
+    prompts = np.unique(j)
+    samples = np.unique(s)
+    x = np.stack([s0[np.searchsorted(j0, prompts)]]                       # sample 0 of the same prompts
+                 + [more[[np.flatnonzero((j == p) & (s == k))[0] for p in prompts]] for k in samples], axis=1)
+    D, G = x[..., 0], x[..., 2]                                           # (prompts, seeds, steps)
+    rng = np.random.default_rng(0)
+    resample = [rng.integers(0, len(prompts), len(prompts)) for _ in range(2000)]
+    out = {"prompts": len(prompts), "seeds": x.shape[1], "onset_icc": {}, "icc_D": [], "icc_G": []}
+    for lb in LOG_BETAS:
+        row = {}
+        for name, stat in (("D", D), ("G", G)):
+            onset = first_crossing(stat, math.exp(-lb)).astype(float)
+            if onset.std() == 0:
+                continue
+            boot = [icc(onset[r]) for r in resample]
+            row[name] = {"icc": icc(onset), "low": float(np.nanquantile(boot, 0.025)), "high": float(np.nanquantile(boot, 0.975)),
+                         "std": float(onset.std())}
+        out["onset_icc"][str(lb)] = row
+        print(f"log b* = {lb:4.1f}: share of the variance of the switch-on step explained by the prompt: "
+              + ", ".join(f"{k} {v['icc']:.2f} [{v['low']:.2f}, {v['high']:.2f}]" for k, v in row.items()))
+    for i in range(N):
+        out["icc_D"].append(float(icc(D[..., i])))
+        out["icc_G"].append(float(icc(G[..., i])))
+    print("per step, D:", np.round(out["icc_D"], 2).tolist(), "\n          G:", np.round(out["icc_G"], 2).tolist())
+    return out
 
 
 def describe(onset, N):
@@ -127,6 +198,27 @@ if __name__ == "__main__":
                                     "q25": np.quantile(s[:, :, k], 0.25, 0).tolist(), "q50": np.quantile(s[:, :, k], 0.5, 0).tolist(),
                                     "q75": np.quantile(s[:, :, k], 0.75, 0).tolist(), "q90": np.quantile(s[:, :, k], 0.9, 0).tolist()}
                                 for k, q in enumerate(("D", "cos", "G"))}
+    # 7. Where guidance moves the image: direct displacement per step, and the share of it inside each half-length window.
+    out["displacement"], out["displacement_share"] = {}, {}
+    for name, s in (("none", sig0), ("cfg", sig1)):
+        m = displacement(s, t)
+        out["displacement"][name] = {q: np.quantile(m, v, 0).tolist() for q, v in (("q10", .1), ("q25", .25), ("q50", .5), ("q75", .75), ("q90", .9))}
+        share = {}
+        for pos in ("early", "middle", "late"):
+            w = policies.window(7.5, pos, 0.5)
+            w.start(1, t)
+            inside = np.array([bool(w.needs_uncond(i)[0]) for i in range(N)])
+            share[pos] = float((m[:, inside].sum(1) / m.sum(1)).mean())
+        out["displacement_share"][name] = share
+        print(f"share of the direct displacement of guidance inside each half window ({name}):", {k: f"{v:.0%}" for k, v in share.items()})
+    # 8. D = G + cross term: how much of the spread of D between images is the zero-mean cross term?
+    cross = sig0[:, :, 0] - sig0[:, :, 2]
+    out["cross"] = {"sd_over_mean_G": (cross.std(0) / sig0[:, :, 2].mean(0)).tolist(), "variance_share": (cross.var(0) / D.var(0)).tolist()}
+    print("\ncross term of D, unguided: standard deviation / mean of G between", np.round(min(out["cross"]["sd_over_mean_G"]), 1), "and",
+          np.round(max(out["cross"]["sd_over_mean_G"]), 1), "; share of the variance of D:", np.round(min(out["cross"]["variance_share"]), 2), "to",
+          np.round(max(out["cross"]["variance_share"]), 2))
+    if (paths.RESULTS / "val_N25_none_seeds" / "gen.npz").exists():
+        out["prompt_or_noise"] = prompt_or_noise(N)
     lo, hi = sig0[:, :, 1].min(), sig0[:, :, 1].max()
     print(f"\ncosine range, unguided: [{lo:.5f}, {hi:.5f}]; guided: [{sig1[:, :, 1].min():.5f}, {sig1[:, :, 1].max():.5f}]")
     print("share of images with D > 0 at step 0:", round(float((D[:, 0] > 0).mean()), 3))

@@ -4,15 +4,19 @@ make_test_blocks.py: write the configurations of the test experiments from the c
 No test setting is typed by hand: the guidance weight of every family and the settings of the IB variants are read from
 results/selection.json (scripts/select_settings.py), and the number of steps N follows from the compute budget.
 
-Equal budgets of B U-Net evaluations per image
-    constant CFG       2 N = B                    N = 10, 19, 25        for B = 20, 38, 50
-    fixed windows      N + guided steps = B       N = 13, 25, 33        (half of the steps guided)
-    adaptive policies  the largest N whose mean cost on the validation prompts, rescaled to N steps, is at most B
+Equal budgets of B = 20, 38 and 50 U-Net evaluations per image
+    fixed policies     the largest N whose cost N + guided steps is at most B, for example
+                           constant CFG          N = 10, 19, 25
+                           half of the steps     N = 13, 25, 33
+    adaptive policies  the N whose expected cost, from the cost per step on the validation prompts, is closest to B
 
 Output
     configs/test_main.yaml      first 500 test prompts: every policy at the three budgets, references and the control
     configs/test_extended.yaml  the B = 50 policies on all 1,000 test prompts, three more seeds per prompt on 100
                                 prompts (diversity), and DPM-Solver++ at B = 20
+    configs/timing.yaml         policies to time on an idle GPU (scripts/benchmark.py)
+    configs/demo.yaml           the example prompts of the demo at B = 20 and 50, for the static gallery
+    configs/selected.yaml       the chosen setting of every family and its cost per step; the demo reads it
 Usage: python scripts/make_test_blocks.py
 """
 
@@ -24,11 +28,11 @@ import numpy as np
 import yaml
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from wtg import paths                                            # noqa: E402
+from wtg import paths, policies                                  # noqa: E402
 
 BUDGETS = (50, 20, 38)                                                    # in this order: the main table comes first
-STEPS = {"cfg": {20: 10, 38: 19, 50: 25}, "window": {20: 13, 38: 25, 50: 33}}
-WINDOWS = ("early", "middle", "late")
+EXAMPLES = [1256, 1259, 1269, 1276, 1252, 1265, 1213, 1231, 1286, 1293]   # prompts of the demo, as in demo/app.py
+FIXED = ("cfg", "early", "middle", "late", "interval")                    # families whose schedule is known in advance
 
 
 def tag(policy):
@@ -49,18 +53,34 @@ def tag(policy):
     return policy["policy"] + g
 
 
-def run(family, budget, steps, policy, **extra):
+def run(family, budget, steps, policy, prefix="test", **extra):
     """One entry of a block; family and budget are used by the tables and figures."""
     sampler = "_dpm" if extra.get("scheduler") == "dpm" else ""
-    return {"id": f"test{sampler}_N{steps}_{tag(policy)}", "family": family, "budget": budget, "steps": steps,
+    return {"id": f"{prefix}{sampler}_N{steps}_{tag(policy)}", "family": family, "budget": budget, "steps": steps,
             "policy": policy, **extra}
 
 
+def timesteps(N, scheduler):
+    """Timesteps of the two samplers as diffusers computes them for SD 1.5 (checked against it in the unit tests)."""
+    if scheduler == "ddim":                                               # "leading" spacing with an offset of 1
+        return (np.arange(N) * (1000 // N))[::-1] + 1
+    return np.linspace(0, 999, N + 1).round()[::-1][:-1].astype(int)      # DPM-Solver++: "linspace" spacing
+
+
+def fixed_steps(policy, budget, scheduler):
+    """Largest N for which a fixed policy costs at most `budget` U-Net evaluations per image."""
+    best = None
+    for N in range(5, budget + 1):
+        schedule = policies.make(policy)
+        schedule.start(1, timesteps(N, scheduler))
+        if N + sum(int(schedule.needs_uncond(i)[0]) for i in range(N)) <= budget:
+            best = N
+    return best
+
+
 def adaptive_steps(chosen, budget):
-    """Largest N with an expected cost of at most `budget`, from the cost of the same policy on validation prompts."""
-    info = json.load(open(paths.RESULTS / chosen / "gen.json"))
-    ratio = info["nfe_mean"] / info["steps"]                              # U-Net evaluations per step, between 1 and 2
-    return int(np.floor(budget / ratio + 1e-9))
+    """N for an adaptive policy at a budget, from the cost per step of the same policy on validation prompts."""
+    return int(np.rint(budget / cost_per_step(chosen)))
 
 
 def write(name, header, defaults, runs):
@@ -74,28 +94,35 @@ def write(name, header, defaults, runs):
     text = "".join(f"# {h}\n" for h in header) + "# Written by scripts/make_test_blocks.py from results/selection.json: do not edit by hand.\n"
     text += "defaults: " + yaml.safe_dump(defaults, default_flow_style=True, sort_keys=False).strip() + "\nruns:\n" + "\n".join(lines) + "\n"
     (paths.CONFIGS / name).write_text(text, encoding="utf8", newline="\n")
-    cost = sum(r.get("n", defaults.get("n", 0)) * len(r.get("samples", [0])) * r["budget"] for r in runs)
+    size = lambda r: r.get("n", defaults.get("n", len(defaults.get("prompts", []))))
+    cost = sum(size(r) * len(r.get("samples", [0])) * r["budget"] for r in runs)
     print(f"{name}: {len(lines)} runs, about {cost / 1e3:.0f}k U-Net evaluations")
+
+
+def cost_per_step(chosen):
+    """U-Net evaluations per sampling step of a validation run: 1 without guidance, 2 with guidance at every step."""
+    info = json.load(open(paths.RESULTS / chosen / "gen.json"))
+    return round(info["nfe_mean"] / info["steps"], 3)
 
 
 if __name__ == "__main__":
     sel = json.load(open(paths.RESULTS / "selection.json"))
     setting = {f: next(c["policy"] for c in s["candidates"] if c["run"] == s["chosen"]) for f, s in sel.items()}
     cheap_run = sel["ib_cheap"]["chosen"]
-    policy = {"cfg": setting["cfg"], **{w: setting[w] for w in WINDOWS}, "ib_cheap": setting["ib_cheap"]}
 
     def at(family, budget, **extra):
         """The policy of a family at a budget."""
-        steps = (STEPS["cfg"][budget] if family == "cfg" else STEPS["window"][budget] if family in WINDOWS
+        policy = setting[family]
+        steps = (fixed_steps(policy, budget, extra.get("scheduler", "ddim")) if policy["policy"] != "ib"
                  else adaptive_steps(cheap_run, budget))
-        return run(family, budget, steps, policy[family], **extra)
+        return run(family, budget, steps, policy, **extra)
 
     default = {"policy": "cfg", "gamma": 7.5}                              # what most users of SD 1.5 run
     ib = run("ib", 50, 25, setting["ib"])
-    main50 = [at("cfg", 50), *(at(w, 50) for w in WINDOWS), at("ib_cheap", 50), ib, run("default", 50, 25, default)]
+    main50 = [*(at(f, 50) for f in FIXED), at("ib_cheap", 50), ib, run("default", 50, 25, default)]
     main = [*main50]
     for b in BUDGETS[1:]:
-        main += [at("cfg", b), *(at(w, b) for w in WINDOWS), at("ib_cheap", b)]
+        main += [*(at(f, b) for f in FIXED), at("ib_cheap", b)]
     main += [run("none", 25, 25, {"policy": "none"}), run("none", 50, 50, {"policy": "none"})]
     shuffled = {"policy": "given_onset", "gamma": setting["ib"]["gamma"], "source": ib["id"], "shuffle": True}
     main.append({**run("ib_shuffled", 50, 25, shuffled), "id": ib["id"] + "_shuffled"})
@@ -104,7 +131,23 @@ if __name__ == "__main__":
 
     extended = [{**r, "n": 1000} for r in main50]                          # same ids: the first 500 images are reused
     extended += [{**r, "n": 100, "samples": [1, 2, 3]} for r in main50 if r["family"] != "default"]
-    extended += [at(f, 20, scheduler="dpm", n=500) for f in ("cfg", *WINDOWS, "ib_cheap")]
+    extended += [at(f, 20, scheduler="dpm", n=500) for f in (*FIXED, "ib_cheap")]
     write("test_extended.yaml", ["Test experiments, second stage: all 1,000 test prompts at 50 U-Net evaluations per image, three more",
                                  "seeds per prompt on the first 100 test prompts (diversity), and DPM-Solver++(2M) at 20 evaluations."],
           {"split": "test", "scheduler": "ddim"}, extended)
+
+    timing = [run("none", 25, 25, {"policy": "none"}), at("cfg", 50), at("early", 38), at("early", 50), ib, at("ib_cheap", 50)]
+    write("timing.yaml", ["Policies to time on an idle GPU: python scripts/benchmark.py configs/timing.yaml"], {"split": "val"}, timing)
+
+    demo = [at(f, b, prefix="demo") for b in (20, 50) for f in (*FIXED, "ib_cheap")]
+    demo.append(run("none", 25, 25, {"policy": "none"}, prefix="demo"))
+    write("demo.yaml", ["Images of the static gallery (demo/make_gallery.py): the example prompts of demo/app.py."],
+          {"split": "spare", "prompts": EXAMPLES, "scheduler": "ddim"}, demo)
+
+    # The chosen settings, for the demo and for readers of the repository.
+    table = {f: {"policy": setting[f], "cost_per_step": cost_per_step(sel[f]["chosen"])} for f in (*FIXED, "ib", "ib_cheap")}
+    table["none"] = {"policy": {"policy": "none"}, "cost_per_step": 1.0}
+    text = "# Settings chosen on the validation prompts (scripts/select_settings.py); cost_per_step = U-Net evaluations per step.\n"
+    text += "".join(f"{f}: {yaml.safe_dump(v, default_flow_style=True, sort_keys=False, width=10_000).strip()}\n" for f, v in table.items())
+    (paths.CONFIGS / "selected.yaml").write_text(text, encoding="utf8", newline="\n")
+    print(text)

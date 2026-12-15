@@ -1,0 +1,192 @@
+"""
+make_tables.py: the tables of the report and every number quoted in its text, written from the files in results/.
+
+Usage
+    python scripts/make_tables.py
+Input : configs/test_main.yaml, configs/test_extended.yaml (which run belongs to which policy and budget) and, for every
+        run, results/<id>/{metrics.json, gen.json, gen.npz, scores.npz, kid.npz}; results/selection.json, timing.json
+Output: $WTG_OUT/tables/
+    main.tex, frontier.tex, dpm.tex, selection.tex    LaTeX tables (booktabs), \\input by the report
+    numbers.tex                                       \\num{key} macros for the text, so no number is typed by hand
+    results.csv                                       one row per run with all metrics and paired differences
+    summary.md                                        the same tables in Markdown, for reading
+
+Every comparison is paired: image j of two policies has the same prompt and the same initial noise. The 95 % intervals
+are percentile bootstraps over the prompts; for KID, whose value is not a mean over images, they come from the paired
+differences of its per-image contributions (wtg/metrics.py). A difference is called significant when its interval
+excludes zero. The reference of every comparison is constant CFG with the same budget and sampler.
+"""
+
+import csv
+import json
+import sys
+from pathlib import Path
+
+import numpy as np
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from generate import load_block                                  # noqa: E402
+from wtg import metrics, paths                                   # noqa: E402
+
+OUT = paths.OUT / "tables"
+NAMES = {"none": "no guidance", "cfg": "constant CFG", "default": r"constant CFG, default $\gamma$", "early": "early window",
+         "middle": "middle window", "late": "late window", "ib": "IB-CFG (published)", "ib_shuffled": "IB-CFG, shuffled onsets",
+         "ib_cheap": "IB-CFG, reduced cost (ours)"}
+ORDER = list(NAMES)
+PER_IMAGE = ("clip", "pick", "hps")                                       # higher is better; KID: lower is better
+
+
+def read_json(path):
+    return json.load(open(path, encoding="utf8")) if path.exists() else None
+
+
+class Run:
+    """The stored results of one run, restricted to the first n prompts and to sample 0."""
+
+    def __init__(self, spec, n=None):
+        self.spec, self.id = spec, spec["id"]
+        folder = paths.RESULTS / self.id
+        with np.load(folder / "scores.npz") as f:
+            keep = f["s"] == 0
+            order = np.argsort(f["j"][keep], kind="stable")               # every run in the order of the prompt number
+            self.j = f["j"][keep][order].astype(int)
+            self.score = {k: f[k][keep][order] for k in PER_IMAGE}
+        if n is not None:                                                 # frontier figures use the same 500 prompts everywhere
+            sel = np.arange(len(self.j)) < n
+            self.j, self.score = self.j[sel], {k: v[sel] for k, v in self.score.items()}
+        self.n = len(self.j)
+        with np.load(folder / "gen.npz") as g:
+            self.nfe = float(g["nfe"][(g["s"] == 0) & np.isin(g["j"], self.j)].mean())
+        self.metrics, self.gen = read_json(folder / "metrics.json"), read_json(folder / "gen.json")
+        self.h = None
+        if (folder / "kid.npz").exists():
+            with np.load(folder / "kid.npz") as f:
+                self.h = dict(zip(f["j"].tolist(), f["h"].tolist()))      # prompt -> contribution to the KID
+        self.full = self.n == self.metrics["n"]                           # KID and FID refer to all images of the run
+        self.kid = self.metrics.get("kid") if self.full else None
+        self.fid = self.metrics.get("fid") if self.full else None
+        self.lpips = self.metrics.get("lpips")
+
+    def versus(self, ref):
+        """Paired differences to a reference run: metric -> (difference, low, high)."""
+        common = np.intersect1d(self.j, ref.j)
+        a, b = np.searchsorted(self.j, common), np.searchsorted(ref.j, common)
+        out = {k: metrics.paired_ci(self.score[k][a], ref.score[k][b]) for k in PER_IMAGE}
+        if self.kid is not None and ref.kid is not None and self.n == ref.n:
+            d = np.array([self.h[j] - ref.h[j] for j in common])
+            half = 1.96 * d.std(ddof=1) / len(d) ** 0.5
+            out["kid"] = (self.kid - ref.kid, self.kid - ref.kid - half, self.kid - ref.kid + half)
+        f, g = (paths.RESULTS / r.id / "diversity.npz" for r in (self, ref))
+        if f.exists() and g.exists():
+            with np.load(f) as x, np.load(g) as y:
+                if np.array_equal(x["j"], y["j"]):
+                    out["lpips"] = metrics.paired_ci(x["lpips"], y["lpips"])
+        return out
+
+
+def available(spec):
+    return (paths.RESULTS / spec["id"] / "metrics.json").exists()
+
+
+def mark(diff, better):
+    """Superscript for a significant difference: up if the policy is better than the reference, down if it is worse."""
+    if diff is None or diff[1] <= 0 <= diff[2]:
+        return ""
+    return r"$^{\uparrow}$" if (diff[0] > 0) == (better > 0) else r"$^{\downarrow}$"
+
+
+def rows_of(specs, ref_family="cfg", n=None):
+    """Load the runs of one table, in the fixed order of policies, with their differences to constant CFG."""
+    runs = {s["family"]: Run(s, n) for s in sorted(specs, key=lambda s: ORDER.index(s["family"])) if available(s)}
+    ref = runs.get(ref_family)
+    return [(f, r, r.versus(ref) if ref is not None and f != ref_family else {}) for f, r in runs.items()]
+
+
+def number(x, digits):
+    return "--" if x is None else f"{x:.{digits}f}"
+
+
+def latex(rows, columns, caption_note=""):
+    """Booktabs table. columns: list of (header, function(family, run, diff) -> str)."""
+    lines = [r"\begin{tabular}{l" + "r" * (len(columns) - 1) + "}", r"\toprule",
+             " & ".join(h for h, _ in columns) + r" \\", r"\midrule"]
+    lines += [" & ".join(f(*row) for _, f in columns) + r" \\" for row in rows]
+    return "\n".join(lines + [r"\bottomrule", r"\end{tabular}"]) + "\n"
+
+
+def markdown(rows, columns):
+    clean = lambda s: (s.replace(r"$^{\uparrow}$", " (+)").replace(r"$^{\downarrow}$", " (-)").replace(r"$\gamma$", "gamma")
+                       .replace(r"$\downarrow$", "(low)").replace(r"$\uparrow$", "(high)").replace("$", "").replace("\\", ""))
+    head = "| " + " | ".join(clean(h) for h, _ in columns) + " |"
+    return "\n".join([head, "|" + "---|" * len(columns)] + ["| " + " | ".join(clean(f(*row)) for _, f in columns) + " |" for row in rows])
+
+
+def columns(*names):
+    """Column definitions shared by the result tables."""
+    gamma = lambda f, r, d: "1" if f == "none" else f"{r.spec['policy'].get('gamma', 1):g}"
+    score = lambda k, digits: lambda f, r, d: number(float(r.score[k].mean()), digits) + mark(d.get(k), +1)
+    table = {
+        "policy": ("Policy", lambda f, r, d: NAMES[f]), "N": ("$N$", lambda f, r, d: str(r.spec["steps"])),
+        "gamma": (r"$\gamma$", gamma), "C": ("$C$", lambda f, r, d: f"{r.nfe:.1f}"),
+        "clip": (r"CLIP$\uparrow$", score("clip", 2)), "pick": (r"PickScore$\uparrow$", score("pick", 3)),
+        "hps": (r"HPSv2.1$\uparrow$", score("hps", 2)),
+        "kid": (r"KID$\downarrow$", lambda f, r, d: number(r.kid, 2) + mark(d.get("kid"), -1)),
+        "fid": (r"FID$\downarrow$", lambda f, r, d: number(r.fid, 1)),
+        "lpips": (r"LPIPS$\uparrow$", lambda f, r, d: number(r.lpips, 3) + mark(d.get("lpips"), +1)),
+    }
+    return [table[n] for n in names]
+
+
+if __name__ == "__main__":
+    OUT.mkdir(parents=True, exist_ok=True)
+    specs = [r for b in ("test_main.yaml", "test_extended.yaml") if (paths.CONFIGS / b).exists() for r in load_block(paths.CONFIGS / b)]
+    specs = {(s["id"]): s for s in specs if s.get("samples", [0]) == [0]}.values()      # the extra seeds belong to the same ids
+    ddim = [s for s in specs if s.get("scheduler", "ddim") == "ddim"]
+    tables, macros, csv_rows = {}, {}, []
+
+    # Main table: the budget of 50 evaluations, and the two references without guidance.
+    main = [s for s in ddim if s["budget"] == 50]
+    none25 = [s for s in main if s["family"] == "none" and s["steps"] == 25]
+    main = [s for s in main if s not in none25]
+    tables["main"] = (rows_of(main), columns("policy", "N", "gamma", "C", "clip", "pick", "hps", "kid", "fid", "lpips"))
+    # Frontier: the smaller budgets, each against constant CFG at the same budget.
+    for b in (20, 38):
+        tables[f"frontier{b}"] = (rows_of([s for s in ddim if s["budget"] == b]), columns("policy", "N", "gamma", "C", "clip", "pick", "hps", "kid"))
+    tables["dpm"] = (rows_of([s for s in specs if s.get("scheduler") == "dpm"]), columns("policy", "N", "gamma", "C", "clip", "pick", "hps", "kid"))
+
+    for name, (rows, cols) in tables.items():
+        if not rows:
+            continue
+        (OUT / f"{name}.tex").write_text(latex(rows, cols), encoding="utf8", newline="\n")
+        for f, r, d in rows:
+            key = f"{name}-{f}"
+            macros |= {f"{key}-N": str(r.spec["steps"]), f"{key}-C": f"{r.nfe:.1f}", f"{key}-n": str(r.n),
+                       f"{key}-gamma": f"{r.spec['policy'].get('gamma', 1):g}"}
+            for k, digits in (("clip", 2), ("pick", 3), ("hps", 2)):
+                macros[f"{key}-{k}"] = f"{r.score[k].mean():.{digits}f}"
+            for k, digits in (("kid", 2), ("fid", 1), ("lpips", 3)):
+                if getattr(r, k) is not None:
+                    macros[f"{key}-{k}"] = f"{getattr(r, k):.{digits}f}"
+            row = {"table": name, "family": f, "run": r.id, "n": r.n, "steps": r.spec["steps"], "nfe": r.nfe,
+                   **{k: float(r.score[k].mean()) for k in PER_IMAGE}, "kid": r.kid, "fid": r.fid, "lpips": r.lpips}
+            for k, (x, lo, hi) in d.items():
+                digits = {"clip": 2, "pick": 3, "hps": 2, "kid": 2, "lpips": 3}[k]
+                macros |= {f"{key}-d{k}": f"{x:+.{digits}f}", f"{key}-d{k}-ci": f"[{lo:+.{digits}f}, {hi:+.{digits}f}]"}
+                row |= {f"d_{k}": x, f"d_{k}_lo": lo, f"d_{k}_hi": hi}
+            csv_rows.append(row)
+
+    # Numbers for the text: \num{main-early-pick} prints the value; an unknown key is a visible error in the PDF.
+    text = ("% Written by scripts/make_tables.py: do not edit.\n"
+            "\\newcommand{\\num}[1]{\\ifcsname wtg@#1\\endcsname\\csname wtg@#1\\endcsname\\else\\textbf{??#1??}\\fi}\n")
+    text += "".join(f"\\expandafter\\def\\csname wtg@{k}\\endcsname{{{v}}}\n" for k, v in sorted(macros.items()))
+    (OUT / "numbers.tex").write_text(text, encoding="utf8", newline="\n")
+    if csv_rows:
+        fields = list(dict.fromkeys(k for r in csv_rows for k in r))
+        with open(OUT / "results.csv", "w", newline="", encoding="utf8") as f:
+            w = csv.DictWriter(f, fields)
+            w.writeheader()
+            w.writerows(csv_rows)
+    md = "\n\n".join(f"### {name} (n = {rows[0][1].n} prompts)\n\n{markdown(rows, cols)}" for name, (rows, cols) in tables.items() if rows)
+    md += "\n\n(+) / (-): significantly better / worse than constant CFG with the same budget (paired 95 % interval excludes zero).\n"
+    (OUT / "summary.md").write_text(md, encoding="utf8", newline="\n")
+    print(md)

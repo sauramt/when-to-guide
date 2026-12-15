@@ -119,6 +119,8 @@ class AdaptivePolicy:
                            k = 1 is the published algorithm, which pays for both branches at every step
         pooled             use the mean of D over the batch for all its images (the batch-level rule of the paper)
         patience           number of consecutive measured steps above the threshold needed to switch on (1 = published)
+        stat               "D" (published) or "G": both have the same expectation for an ideal model, but G has no
+                           cross term with the unconditional prediction, so it is far less noisy for a single image
     Stop rule, checked at every guided step from the two predictions that guidance needs anyway, so it is free. The
     step at which it fires is still guided; from the next step on only the conditional branch is evaluated.
         ("cos", c)     stop when cos_i >= c                              (Adaptive Guidance, Castillo et al., AAAI 2025)
@@ -128,8 +130,9 @@ class AdaptivePolicy:
 
     adaptive = True
 
-    def __init__(self, gamma, log_beta=None, k=1, stop=None, pooled=False, patience=1):
-        self.gamma, self.k, self.stop, self.pooled, self.patience = gamma, int(k), stop, pooled, int(patience)
+    def __init__(self, gamma, log_beta=None, k=1, stop=None, pooled=False, patience=1, stat="D"):
+        assert stat in ("D", "G")
+        self.gamma, self.k, self.stop, self.pooled, self.patience, self.stat = gamma, int(k), stop, pooled, int(patience), stat
         self.threshold = -np.inf if log_beta is None else math.exp(-log_beta)        # 1 / beta*
 
     def start(self, batch, timesteps, items=None):
@@ -157,7 +160,7 @@ class AdaptivePolicy:
         """rows: indices of the images whose unconditional branch was evaluated; sig: their signals at step i."""
         waiting = ~self.on[rows]
         if waiting.any():
-            D = sig["D"]
+            D = sig[self.stat]
             if self.pooled:
                 D = np.full(len(rows), D.mean())           # one decision for the whole batch
             above = D >= self.threshold

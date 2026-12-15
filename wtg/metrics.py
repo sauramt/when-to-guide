@@ -172,12 +172,13 @@ class KID:
         self.rr = (total - diagonal) / (m * (m - 1))
 
     def __call__(self, fake):
-        return self._terms(fake)[0]
+        return self.terms(fake)[0]
 
     def influence(self, fake):
-        return self._terms(fake)[1]
+        return self.terms(fake)[1]
 
-    def _terms(self, fake):
+    def terms(self, fake):
+        """Both at once: the KID value and the contribution h_i of every generated image."""
         x = torch.as_tensor(fake, dtype=torch.float64, device=self.device)
         n = len(x)
         kxx = _kernel(x, x)

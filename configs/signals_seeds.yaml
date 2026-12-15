@@ -1,0 +1,6 @@
+# Does the switch-on step of IB-CFG depend on the prompt or on the initial noise? Unguided trajectories of the first
+# 100 validation prompts with three more seeds each; sample 0 of the same prompts is the run val_N25_none of
+# configs/signals.yaml. Only the logged signals are used: python scripts/generate.py configs/signals_seeds.yaml
+defaults: {split: val, n: 100, steps: 25, scheduler: ddim}
+runs:
+  - {id: val_N25_none_seeds, samples: [1, 2, 3], policy: {policy: none, observe: true}}

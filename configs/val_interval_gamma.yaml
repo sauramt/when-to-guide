@@ -1,0 +1,10 @@
+# Guidance weight of interval guidance with the interval that Kynkaanniemi et al. (NeurIPS 2024) publish for SDXL,
+# sigma in (0.28, 5.42], on the first 100 validation prompts at 50 U-Net evaluations per image.
+# SDXL and SD 1.5 share the same noise schedule (sigma_max = 14.6), so the interval carries over: it is 72 < t <= 812.
+# With N = 29 DDIM steps, 21 steps fall inside it: 29 + 21 = 50 evaluations.
+defaults: {split: val, n: 100, steps: 29, scheduler: ddim}
+runs:
+  - {id: val_N29_interval_g7.5, policy: {policy: timestep_window, gamma: 7.5, t_on: 812, t_off: 72}}
+  - {id: val_N29_interval_g11,  policy: {policy: timestep_window, gamma: 11, t_on: 812, t_off: 72}}
+  - {id: val_N29_interval_g14,  policy: {policy: timestep_window, gamma: 14, t_on: 812, t_off: 72}}
+  - {id: val_N29_interval_g5,   policy: {policy: timestep_window, gamma: 5, t_on: 812, t_off: 72}}

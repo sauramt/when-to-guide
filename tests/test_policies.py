@@ -190,3 +190,34 @@ def test_one_policy_per_image_and_step_callback():
     emb = torch.full((1, 77, 768), 1.0)
     sample(sd, emb, torch.zeros(1, 4, 64, 64), policies.constant(7.5), N, on_step=lambda i, x, eps, info: seen.append((i, int(info["nfe"][0]))))
     assert seen == [(i, 2 * (i + 1)) for i in range(N)]                   # called once per step, after counting the cost
+
+
+def test_timesteps_and_budgets_of_the_test_blocks():
+    """scripts/make_test_blocks.py computes N from the timesteps of the samplers: they must be those of diffusers."""
+    import sys
+    from pathlib import Path
+    from diffusers import DDIMScheduler, DPMSolverMultistepScheduler
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+    import make_test_blocks as M
+    kw = dict(beta_start=0.00085, beta_end=0.012, beta_schedule="scaled_linear")
+    ddim = DDIMScheduler(**kw, clip_sample=False, set_alpha_to_one=False, steps_offset=1)
+    dpm = DPMSolverMultistepScheduler(**kw)
+    for N in range(8, 51):
+        for name, sched in (("ddim", ddim), ("dpm", dpm)):
+            sched.set_timesteps(N)
+            assert np.array_equal(sched.timesteps.numpy(), M.timesteps(N, name)), (name, N)
+    cfg, early = {"policy": "cfg", "gamma": 7.5}, {"policy": "window", "gamma": 11, "pos": "early", "p": 0.5}
+    assert [M.fixed_steps(cfg, b, "ddim") for b in (20, 38, 50)] == [10, 19, 25]
+    assert [M.fixed_steps(early, b, "ddim") for b in (20, 38, 50)] == [13, 25, 33]
+    interval = {"policy": "timestep_window", "gamma": 11, "t_on": 812, "t_off": 72}
+    assert [M.fixed_steps(interval, b, "ddim") for b in (20, 38, 50)] == [11, 21, 29]
+
+
+def test_switch_on_statistic():
+    """stat="G" decides on |eps(y) - eps(0)|^2 / n instead of the difference of the squared norms."""
+    policy = policies.AdaptivePolicy(7.5, log_beta=0, stat="G")           # threshold exp(0) = 1
+    policy.start(2, np.arange(10)[::-1])
+    rows = np.array([0, 1])
+    sig = {"D": np.array([5.0, 0.0]), "cos": np.zeros(2), "G": np.array([0.2, 1.5])}
+    assert policy.weights(0, rows, sig).tolist() == [1.0, 7.5]            # only the second image has G >= 1
+    assert policy.onset.tolist() == [-1, 0]

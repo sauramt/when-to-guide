@@ -6,3 +6,5 @@ families:
   early:  {n: 100, runs: [val_N33_early_g5, val_N33_early_g7.5, val_N33_early_g11, val_N33_early_g14]}
   middle: {n: 100, runs: [val_N33_middle_g5, val_N33_middle_g7.5, val_N33_middle_g11, val_N33_middle_g14]}
   late:   {n: 100, runs: [val_N33_late_g5, val_N33_late_g7.5, val_N33_late_g11, val_N33_late_g14]}
+  interval: {n: 100, runs: [val_N29_interval_g5, val_N29_interval_g7.5, val_N29_interval_g11, val_N29_interval_g14]}
+  ib_gamma: {n: 100, runs: [val_N25_ib7_g5, val_N25_ib7_g7.5, val_N25_ib7_g11, val_N25_ib7_g14]}
