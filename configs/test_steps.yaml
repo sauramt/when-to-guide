@@ -5,3 +5,4 @@ defaults: {split: test, n: 500, scheduler: ddim}
 runs:
   - {id: test_N33_cfg_g7.5, family: cfg, budget: 66, steps: 33, policy: {policy: cfg, gamma: 7.5}}
   - {id: test_N13_cfg_g7.5, family: cfg, budget: 26, steps: 13, policy: {policy: cfg, gamma: 7.5}}
+  - {id: test_N11_cfg_g7.5, family: cfg, budget: 22, steps: 11, policy: {policy: cfg, gamma: 7.5}}

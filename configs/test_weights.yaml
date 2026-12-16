@@ -9,5 +9,5 @@ runs:
   - {id: test_N25_early_g7.5, family: early_weak, budget: 38, steps: 25, policy: {policy: window, pos: early, gamma: 7.5, p: 0.5}}
   - {id: test_N10_cfg_g11, family: cfg_strong, budget: 20, steps: 10, policy: {policy: cfg, gamma: 11}}
   - {id: test_N13_early_g7.5, family: early_weak, budget: 20, steps: 13, policy: {policy: window, pos: early, gamma: 7.5, p: 0.5}}
-  - {id: test_N7_early_p0.75_g7.5, family: early_weak, budget: 12, steps: 7, policy: {policy: window, pos: early, gamma: 7.5, p: 0.75}}
+  - {id: test_N8_early_g7.5, family: early_weak, budget: 12, steps: 8, policy: {policy: window, pos: early, gamma: 7.5, p: 0.5}}
   - {id: test_dpm_N10_cfg_g11, family: cfg_strong, budget: 20, steps: 10, policy: {policy: cfg, gamma: 11}, scheduler: dpm}

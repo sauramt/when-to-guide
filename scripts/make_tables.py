@@ -236,11 +236,11 @@ def decomposition(specs, families=("early", "middle", "late"), n=500):
 
 
 def equal_weights(specs, n=500):
-    """The early window next to constant CFG with the same guidance weight (configs/test_weights.yaml), per budget and sampler.
+    """The policies next to constant CFG with the same guidance weight (configs/test_weights.yaml), per budget and sampler.
 
     The scores, above all HPSv2.1, depend on the weight, and the early window has a larger one than constant CFG. Two sets of rows:
-        weights<B>   all runs, compared with the tuned constant CFG as in the other tables
-        same<B>      the windows compared with the constant CFG that has their weight
+        weights<B>   the early window and constant CFG with both weights, compared with the tuned constant CFG as in the other tables
+        same<B>      every policy that uses the weight of the early window, compared with the constant CFG of that weight
     Returns {name: rows}; the names of the DPM-Solver++ runs end with "dpm".
     """
     path, out = paths.CONFIGS / "test_weights.yaml", {}
@@ -256,7 +256,9 @@ def equal_weights(specs, n=500):
         strong = next((s for s in (*other, *tuned) if s["family"] in ("cfg", "cfg_strong") and available(s)
                        and any(s["policy"]["gamma"] == w["policy"]["gamma"] for w in windows)), None)
         if strong:
-            out[f"same{name}"] = rows_of([strong, *windows], ref_family=strong["family"], n=n)
+            equal = [s for s in specs if here(s) and s["family"] not in ("cfg", "cfg_strong", "default")
+                     and s["policy"].get("gamma") == strong["policy"]["gamma"]]
+            out[f"same{name}"] = rows_of([strong, *equal], ref_family=strong["family"], n=n)
     return out
 
 
