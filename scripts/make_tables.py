@@ -227,7 +227,7 @@ def decomposition(specs, families=("early", "middle", "late"), n=500):
         rows.append([str(b), rf"${ref.spec['steps']} \to {same.spec['steps']}$", cell("steps")] + [cell(f"{f}-{p}") for p in ("price", "net") for f in families])
     head = ["$B$", "$N$", "steps"] + 2 * list(families)
     tex = "\n".join([r"\begin{tabular}{@{}rcr" + "r" * 6 + "@{}}", r"\toprule",
-                     r"& & extra & \multicolumn{3}{c}{guiding only half of them} & \multicolumn{3}{c}{sum: window $-$ constant CFG} \\",
+                     r"& & extra & \multicolumn{3}{c}{only half guided} & \multicolumn{3}{c}{sum} \\",
                      r"\cmidrule(lr){4-6}\cmidrule(l){7-9}", " & ".join(head) + r" \\", r"\midrule"]
                     + [" & ".join(r) + r" \\" for r in rows] + [r"\bottomrule", r"\end{tabular}"]) + "\n"
     clean = lambda s: s.replace(r"$^{\uparrow}$", " (+)").replace(r"$^{\downarrow}$", " (-)").replace(r"\to", "->").replace("$", "")

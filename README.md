@@ -100,8 +100,8 @@ one U-Net evaluation, any other step needs two. The cost of an image is the numb
 | P8 | IB-calibrated (ours): fixed window set by the typical IB switch-on and stop on validation prompts | fixed timestep window | N + guided steps |
 
 All policies share the sampler, the prompts and the initial noise of every image, so comparisons are paired. Policies are
-compared at equal budgets of 20, 38 and 50 U-Net evaluations per image by changing the number of steps N, and each family
-uses the guidance weight that is best for it on separate validation prompts.
+compared at equal budgets of 12, 20, 38 and 50 U-Net evaluations per image by changing the number of steps N, and each family
+uses the guidance weight that is best for it on separate validation prompts. [`configs/README.md`](configs/README.md) lists every block of experiments.
 
 ## Install
 

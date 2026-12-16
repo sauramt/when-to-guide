@@ -39,6 +39,8 @@ FAMILY = {
     "ib": ("IB-CFG", "#6a4ce2", "v"),
     "ib_cheap": ("IB-CFG, reduced cost (ours)", "#6a4ce2", "v"),          # same family, same colour
 }
+SHORT = {"none": "no guidance", "cfg_strong": "CFG, \u03b3 = 11", "early": "early", "early_p": "early, 75 %", "middle": "middle", "late": "late",
+         "interval": "interval"}                                          # for legends with one line; the other names stay as in FAMILY
 plt.rcParams.update({
     "font.family": "sans-serif", "font.sans-serif": ["Segoe UI", "DejaVu Sans"], "font.size": 7.5, "axes.titlesize": 8,
     "axes.labelsize": 7.5, "xtick.labelsize": 7, "ytick.labelsize": 7, "legend.fontsize": 7, "legend.frameon": False,
@@ -206,11 +208,11 @@ def budgets(n=500):
     runs = {(s["family"], s["budget"]): Run(s, n) for s in specs}
     levels = sorted({b for f, b in runs if f == "cfg"})
     shown = [f for f in ("cfg_strong", "early_p", "early", "interval", "middle", "late") if sum((f, b) in runs for b in levels) > 1]
-    fig, ax = plt.subplots(1, 3, figsize=(WIDTH, 2.3), constrained_layout=True)
+    fig, ax = plt.subplots(1, 3, figsize=(WIDTH, 2.0), constrained_layout=True)
     for a, (key, title) in zip(ax, (("pick", "(a) \u0394 PickScore"), ("hps", "(b) \u0394 HPSv2.1"), ("kid", "(c) \u0394 KID, axis inverted"))):
         a.axhline(0, color=FAMILY["cfg"][1], lw=1.5, zorder=1, label="constant CFG")
         for k, f in enumerate(shown):
-            label, colour, marker = FAMILY[f]
+            label, colour, marker = SHORT[f], *FAMILY[f][1:]
             at = [(m + 0.09 * (k - (len(shown) - 1) / 2), runs[f, b].versus(runs["cfg", b])[key]) for m, b in enumerate(levels) if (f, b) in runs]
             x, (y, lo, hi) = [p[0] for p in at], np.array([p[1] for p in at]).T
             open_marker = f in ("cfg_strong", "early_p")                  # variants of a policy with the same colour: another weight, another length
@@ -220,7 +222,8 @@ def budgets(n=500):
         a.set_xticks(range(len(levels)), [str(b) for b in levels])
         if key == "kid":
             a.invert_yaxis()
-    fig.legend(*ax[0].get_legend_handles_labels(), loc="outside lower center", ncols=4, columnspacing=1.4, handlelength=1.8)
+    handles, labels = ax[0].get_legend_handles_labels()
+    fig.legend(handles, labels, loc="outside lower center", ncols=len(labels), columnspacing=1.1, handlelength=1.6, handletextpad=0.5)
     save(fig, "budgets")
 
 
@@ -243,22 +246,23 @@ def cloud(a, r, x, y, title, xlabel, ylabel):
     a.set(title=title, xlabel=xlabel, ylabel=ylabel)
 
 
-def family_legend(fig, r):
-    """One filled marker per family of the runs in r, below the panels."""
+def family_legend(fig, r, short=False):
+    """One filled marker per family of the runs in r, below the panels; short: one line with short names."""
     shown = {p["family"] for p in r["runs"]}
     names = {f: v for f, v in {"none": ("no guidance", SOFT, "o"), **FAMILY}.items() if f in shown}
     keys = [plt.Line2D([], [], ls="none", marker=m, ms=marker_size(m), color=c, mec="white", mew=0.8) for _, c, m in names.values()]
-    fig.legend(keys, [v[0] for v in names.values()], loc="outside lower center", ncols=4, columnspacing=1.4, handletextpad=0.2)
+    labels = [SHORT.get(f, v[0]) if short else v[0] for f, v in names.items()]
+    fig.legend(keys, labels, loc="outside lower center", ncols=len(keys) if short else 4, columnspacing=1.4, handletextpad=0.2)
 
 
 def shift(part="val"):
     """Scores of all runs against their mean guidance weight and their guidance shift (scripts/guidance_shift.py), and the shift per step."""
     r = load("guidance_shift.json")[part]
-    fig, ax = plt.subplots(1, 3, figsize=(WIDTH, 2.1), constrained_layout=True)
+    fig, ax = plt.subplots(1, 3, figsize=(WIDTH, 1.95), constrained_layout=True)
     cloud(ax[0], r, "mean_weight", "pick", "(a) by mean weight", "mean of γ − 1 over the steps", "PickScore")
     cloud(ax[1], r, "shift", "pick", "(b) by guidance shift", "guidance shift S", "PickScore")
     panel_step_shift(ax[2], load("replay.json"), "(c) shift per step")
-    family_legend(fig, r)
+    family_legend(fig, r, short=True)
     save(fig, "shift" if part == "val" else f"shift_{part}")
 
 
