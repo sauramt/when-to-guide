@@ -17,6 +17,8 @@ Output
     configs/test_tradeoff.yaml  other guidance weights at B = 50: the trade-off between realism and preference
     configs/test_dpm.yaml       every policy at B = 20 with DPM-Solver++(2M)
     configs/test_schedules.yaml linear and cosine weight schedules at B = 50
+    configs/test_small.yaml     constant CFG and the early window at B = 12, with both samplers
+    configs/test_saving.yaml    25 steps with the usual weight, guidance only in the first 25, 50 or 75 % of the steps: what is saved
     configs/test_diversity.yaml three more seeds for the first 100 test prompts at B = 50
     configs/timing.yaml         policies to time on an idle GPU (scripts/benchmark.py)
     configs/demo.yaml           the example prompts of the demo at B = 20 and 50, for the static gallery
@@ -78,15 +80,16 @@ def timesteps(N, scheduler):
     return np.linspace(0, 999, N + 1).round()[::-1][:-1].astype(int)      # DPM-Solver++: "linspace" spacing
 
 
+def fixed_cost(policy, N, scheduler):
+    """U-Net evaluations per image of a fixed policy with N steps."""
+    schedule = policies.make(policy)
+    schedule.start(1, timesteps(N, scheduler))
+    return N + sum(int(schedule.needs_uncond(i)[0]) for i in range(N))
+
+
 def fixed_steps(policy, budget, scheduler):
     """Largest N for which a fixed policy costs at most `budget` U-Net evaluations per image."""
-    best = None
-    for N in range(5, budget + 1):
-        schedule = policies.make(policy)
-        schedule.start(1, timesteps(N, scheduler))
-        if N + sum(int(schedule.needs_uncond(i)[0]) for i in range(N)) <= budget:
-            best = N
-    return best
+    return max(N for N in range(5, budget + 1) if fixed_cost(policy, N, scheduler) <= budget)
 
 
 def adaptive_steps(chosen, budget):
@@ -181,6 +184,15 @@ if __name__ == "__main__":
     write("test_schedules.yaml", ["Increasing guidance weights (Muse, MDT, Wang et al.) with the same mean weight as the tuned constant CFG."],
           {"split": "test", "n": 500, "scheduler": "ddim"},
           [run(f, 50, 25, {"policy": f, "gamma": setting["cfg"]["gamma"]}) for f in ("linear", "cosine")])
+    if "cfg_b12" in setting:
+        pair = [at("cfg", 12), at("early", 12)]                           # and constant CFG with as many steps as the window, for the decomposition
+        longer = run("cfg", 2 * pair[1]["steps"], pair[1]["steps"], setting["cfg_b12"])
+        write("test_small.yaml", ["A very small budget of 12 U-Net evaluations per image, where additional steps are worth most. DDIM and DPM-Solver++(2M)."],
+              {"split": "test", "n": 500, "scheduler": "ddim"}, [*pair, longer, at("cfg", 12, scheduler="dpm"), at("early", 12, scheduler="dpm")])
+    usual = setting["cfg"]["gamma"]
+    shares = [{"policy": "window", "pos": "early", "gamma": usual, "p": p} for p in (0.25, 0.5, 0.75)]
+    write("test_saving.yaml", ["What a user saves by dropping guidance at the end and changing nothing else: 25 steps with the weight of constant CFG."],
+          {"split": "test", "n": 500, "scheduler": "ddim"}, [run(f"first{100 * s['p']:.0f}", fixed_cost(s, 25, "ddim"), 25, s) for s in shares])
     write("test_diversity.yaml", ["Three more seeds per prompt for the diversity metric (LPIPS between the images of one prompt)."],
           {"split": "test", "n": 100, "samples": [1, 2, 3], "scheduler": "ddim"}, [r for r in main50 if r["family"] != "default"])
 

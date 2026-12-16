@@ -6,7 +6,7 @@ Usage
 Input : configs/test_*.yaml (which run belongs to which policy and budget) and, for every run,
         results/<id>/{metrics.json, gen.json, gen.npz, scores.npz, kid.npz}; results/selection.json, timing.json
 Output: $WTG_OUT/tables/
-    main.tex (the policies with the most prompts), main500.tex (all, first 500 prompts), frontier{20,38}.tex, samesteps.tex, dpm.tex, selection.tex, decomposition.tex    LaTeX tables (booktabs)
+    main.tex (the policies with the most prompts), main500.tex (all, first 500 prompts), frontier{12,20,38}.tex, samesteps.tex, saving.tex, dpm{,12}.tex, selection.tex, decomposition.tex    LaTeX tables (booktabs)
     numbers.tex                                       \\num{key} macros for the text, so no number is typed by hand
     results.csv                                       one row per run with all metrics and paired differences
     summary.md                                        the same tables in Markdown, for reading
@@ -30,13 +30,15 @@ from wtg.data import load_block                                  # noqa: E402
 from wtg.stats import paired_ci                                  # noqa: E402
 
 OUT = paths.OUT / "tables"
-BLOCKS = ("test_main.yaml", "test_steps.yaml", "test_tradeoff.yaml", "test_extended.yaml", "test_dpm.yaml", "test_schedules.yaml", "test_diversity.yaml")
+BLOCKS = ("test_main.yaml", "test_steps.yaml", "test_tradeoff.yaml", "test_extended.yaml", "test_dpm.yaml", "test_schedules.yaml", "test_diversity.yaml",
+          "test_small.yaml", "test_saving.yaml")
 NAMES = {                                                                 # family -> name in the tables, in this order
     "none": "no guidance", "cfg": "constant CFG", "default": r"constant CFG, default $\gamma$",
     "linear": "linear schedule", "cosine": "cosine schedule",
     "early": "early window", "middle": "middle window", "late": "late window", "interval": "published interval",
     "ib": "IB-CFG (published)", "ib_late": r"IB-CFG, $\log\beta^* = 7$", "ib_shuffled": r"IB-CFG, $\log\beta^* = 7$, shuffled",
-    "ib_cheap": "IB-CFG, reduced cost (ours)", "early_p": "early window, tuned length", "stop": "shift stop (ours)"}
+    "ib_cheap": "IB-CFG, reduced cost (ours)", "early_p": "early window, tuned length", "stop": "shift stop (ours)",
+    "first75": r"guidance in the first 75\,\%", "first50": r"guidance in the first 50\,\%", "first25": r"guidance in the first 25\,\%"}
 ORDER = list(NAMES)
 PER_IMAGE = ("clip", "pick", "hps")                                       # higher is better; KID: lower is better
 
@@ -199,7 +201,7 @@ def decomposition(specs, families=("early", "middle", "late"), n=500):
     specs = [s for s in specs if available(s)]
     constant = {s["steps"]: Run(s, n) for s in specs if s["family"] == "cfg"}
     rows, macros = [], {}
-    groups = [(20, families, ""), (20, ("early_p",), "p"), (38, families, ""), (50, families, "")]         # early_p: the tuned window, alone
+    groups = [(12, families, ""), (20, families, ""), (20, ("early_p",), "p"), (38, families, ""), (50, families, "")]         # early_p: the tuned window, alone
     for b, group, suffix in groups:
         window = {"early" if s["family"] == "early_p" else s["family"]: Run(s, n) for s in specs if s["budget"] == b and s["family"] in group}
         ref = next((r for r in constant.values() if r.spec["budget"] == b), None)
@@ -314,6 +316,8 @@ if __name__ == "__main__":
     # Main table: the budget of 50 evaluations, and the two references without guidance.
     chosen = {s["id"] for b in BLOCKS if b != "test_tradeoff.yaml" and (paths.CONFIGS / b).exists() for s in load_block(paths.CONFIGS / b)}
     ddim = [s for s in ddim if s["id"] in chosen]                         # other guidance weights belong to the trade-off figure
+    saving = [s for s in ddim if s["family"].startswith("first")]         # cheaper at equal steps: a table of its own
+    ddim = [s for s in ddim if s not in saving]
     main = [s for s in ddim if s["budget"] == 50]
     none25 = [s for s in main if s["family"] == "none" and s["steps"] == 25]
     main = [s for s in main if s not in none25]
@@ -323,13 +327,17 @@ if __name__ == "__main__":
 
     tables["main"] = (largest(rows_of(main)), columns("policy", "N", "gamma", "C", "clip", "pick", "hps", "kid", "fid", "lpips"))
     tables["main500"] = (rows_of(main, n=500), columns("policy", "N", "gamma", "C", "clip", "pick", "hps", "kid"))
+    tables["saving"] = (rows_of(saving + [s for s in main if s["family"] == "cfg"], n=500) if any(map(available, saving)) else [],
+                        columns("policy", "N", "gamma", "C", "clip", "pick", "hps", "kid"))
     # Frontier: the smaller budgets, each against constant CFG at the same budget.
-    for b in (20, 38):
+    for b in (12, 20, 38):
         tables[f"frontier{b}"] = (largest(rows_of([s for s in ddim if s["budget"] == b])), columns("policy", "N", "gamma", "C", "clip", "pick", "hps", "kid"))
     # The comparison of earlier work: every policy with 25 steps, whatever it costs, against constant CFG with 25 steps.
     tables["samesteps"] = (rows_of([s for s in ddim if s["steps"] == 25 and s["family"] != "default"], n=500),
                            columns("policy", "N", "gamma", "C", "clip", "pick", "hps", "kid"))
-    tables["dpm"] = (rows_of([s for s in specs if s.get("scheduler") == "dpm"]), columns("policy", "N", "gamma", "C", "clip", "pick", "hps", "kid"))
+    tables["dpm"] = (rows_of([s for s in specs if s.get("scheduler") == "dpm" and s["budget"] == 20]), columns("policy", "N", "gamma", "C", "clip", "pick", "hps", "kid"))
+
+    tables["dpm12"] = (rows_of([s for s in specs if s.get("scheduler") == "dpm" and s["budget"] == 12]), columns("policy", "N", "gamma", "C", "clip", "pick", "hps", "kid"))
 
     for name, (rows, cols) in tables.items():
         if not rows:

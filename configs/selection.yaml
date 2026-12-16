@@ -13,5 +13,9 @@ families:
   # Settings for the budget of 20 evaluations per image, where they can differ from those at 50:
   cfg_b20: {n: 200, reference: val_N10_cfg_g7.5, runs: [val_N10_cfg_g5, val_N10_cfg_g7.5, val_N10_cfg_g11]}
   early_p_b20: {n: 200, reference: val_N10_cfg_g7.5, runs: [val_N13_early_g11, val_N15_early_p0.3_g11, val_N15_early_p0.3_g14, val_N17_early_p0.2_g14, val_N17_early_p0.2_g20]}
+  # and at 12 evaluations per image:
+  cfg_b12: {n: 200, reference: val_N6_cfg_g7.5, runs: [val_N6_cfg_g5, val_N6_cfg_g7.5, val_N6_cfg_g11]}
+  early_b12: {n: 200, reference: val_N6_cfg_g7.5, runs: [val_N8_early_g7.5, val_N8_early_g11, val_N8_early_g14, val_N7_early_p0.75_g11]}
+  # IB-CFG and its cheaper versions:
   ib: {n: 200, runs: [val_N25_ib7_g14, val_N25_ib8_g14, val_N25_ib6_g14, val_N25_ib10_g14, val_N25_ib10_g7.5, val_N25_ib7_pooled_g14]}
   ib_cheap: {n: 200, runs: [val_N26_ib10_k2_g14, val_N29_ib10_k2_shift0.1_g14, val_N34_ib10_k2_shift0.2_g14, val_N30_ib10_k2_time250_g14]}

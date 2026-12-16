@@ -157,8 +157,9 @@ def gamma():
 # ----------------------------------------------------------------------------------------------
 def frontier(n=500):
     """Scores against the measured U-Net evaluations per image; one curve per policy over the three budgets."""
-    specs = [s for b in ("test_main.yaml", "test_steps.yaml") if (paths.CONFIGS / b).exists() for s in load_block(paths.CONFIGS / b)
-             if (paths.RESULTS / s["id"] / "metrics.json").exists()]       # test_steps: constant CFG at 26 and 66 evaluations
+    blocks = ("test_small.yaml", "test_main.yaml", "test_steps.yaml")     # test_steps: constant CFG at 26 and 66 evaluations
+    specs = [s for b in blocks if (paths.CONFIGS / b).exists() for s in load_block(paths.CONFIGS / b)
+             if (paths.RESULTS / s["id"] / "metrics.json").exists() and s.get("scheduler", "ddim") == "ddim"]
     runs = [(s["family"], Run(s, n)) for s in specs]
     fig, ax = plt.subplots(1, 3, figsize=(WIDTH, 2.25), constrained_layout=True)
     for a, (key, title) in zip(ax, (("pick", "(a) PickScore"), ("hps", "(b) HPSv2.1"), ("clip", "(c) CLIP score"))):
@@ -172,7 +173,7 @@ def frontier(n=500):
             if g == "ib":
                 a.plot(r.nfe, r.score[key].mean(), color="white", marker="v", mec=FAMILY["ib"][1], mew=1.3, ls="none",
                        label="IB-CFG (published)", zorder=5)
-        a.set(title=title, xlabel="U-Net evaluations per image", xticks=[20, 38, 50, 66])
+        a.set(title=title, xlabel="U-Net evaluations per image", xticks=[12, 20, 38, 50, 66])
         a.margins(x=0.08, y=0.1)
     handles, labels = ax[0].get_legend_handles_labels()
     fig.legend(handles, labels, loc="outside lower center", ncols=4, columnspacing=1.4, handlelength=1.8)

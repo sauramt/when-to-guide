@@ -1,0 +1,12 @@
+# A very small budget: 12 U-Net evaluations per image, 6 steps of constant CFG. The fewer steps there are, the more an additional one is
+# worth, so this is where giving up guidance for more steps has its best chance. Weights of constant CFG and of the early window, and a
+# longer window. 200 validation prompts.
+defaults: {split: val, n: 200, scheduler: ddim}
+runs:
+  - {id: val_N6_cfg_g7.5,         steps: 6, policy: {policy: cfg, gamma: 7.5}}
+  - {id: val_N8_early_g11,        steps: 8, policy: {policy: window, pos: early, gamma: 11, p: 0.5}}
+  - {id: val_N8_early_g7.5,       steps: 8, policy: {policy: window, pos: early, gamma: 7.5, p: 0.5}}
+  - {id: val_N6_cfg_g11,          steps: 6, policy: {policy: cfg, gamma: 11}}
+  - {id: val_N6_cfg_g5,           steps: 6, policy: {policy: cfg, gamma: 5}}
+  - {id: val_N8_early_g14,        steps: 8, policy: {policy: window, pos: early, gamma: 14, p: 0.5}}
+  - {id: val_N7_early_p0.75_g11,  steps: 7, policy: {policy: window, pos: early, gamma: 11, p: 0.75}}

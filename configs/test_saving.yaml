@@ -1,0 +1,7 @@
+# What a user saves by dropping guidance at the end and changing nothing else: 25 steps with the weight of constant CFG.
+# Written by scripts/make_test_blocks.py from results/selection.json: do not edit by hand.
+defaults: {split: test, n: 500, scheduler: ddim}
+runs:
+  - {id: test_N25_early_p0.25_g7.5, family: first25, budget: 31, steps: 25, policy: {policy: window, pos: early, gamma: 7.5, p: 0.25}}
+  - {id: test_N25_early_g7.5, family: first50, budget: 38, steps: 25, policy: {policy: window, pos: early, gamma: 7.5, p: 0.5}}
+  - {id: test_N25_early_p0.75_g7.5, family: first75, budget: 44, steps: 25, policy: {policy: window, pos: early, gamma: 7.5, p: 0.75}}
