@@ -176,28 +176,6 @@ if __name__ == "__main__":
                               "the value of the extra steps, and compared with the windows the price of guiding only half of them."],
           {"split": "test", "n": 500, "scheduler": "ddim"}, longer)
 
-    unguided = [r for r in main if (r["family"], r["budget"]) == ("none", 50)]
-    small = [r for r in main if r["budget"] == 20]
-    write("test_extended.yaml", ["Test experiments at 20 and 50 U-Net evaluations per image on all 1,000 test prompts. The run ids are those of",
-                                 "test_main.yaml, so its 500 images per policy are reused and 500 are added."],
-          {"split": "test", "n": 1000, "scheduler": "ddim"}, small + main50 + unguided)
-    other = {"cfg": (5, 11, 14), "early": (5, 7.5), "interval": (5, 7.5, 11), "middle": (7.5,)}             # next to the chosen weight
-    write("test_tradeoff.yaml", ["Guidance weights next to the chosen ones, at 50 U-Net evaluations per image: they trace the trade-off between the",
-                                 "distance to real images (KID) and the preference and alignment scores. Not used for any choice."],
-          {"split": "test", "n": 500, "scheduler": "ddim"},
-          [run(f, 50, fixed_steps(setting[f], 50, "ddim"), {**setting[f], "gamma": g}) for f, weights in other.items() for g in weights
-           if g != setting[f]["gamma"]])
-    write("test_dpm.yaml", ["Robustness check: the policies at 20 U-Net evaluations per image with DPM-Solver++(2M) instead of DDIM."],
-          {"split": "test", "n": 500}, [at(f, 20, scheduler="dpm") for f in families(20)])
-    write("test_schedules.yaml", ["Increasing guidance weights (Muse, MDT, Wang et al.) with the same mean weight as the tuned constant CFG."],
-          {"split": "test", "n": 500, "scheduler": "ddim"},
-          [run(f, 50, 25, {"policy": f, "gamma": setting["cfg"]["gamma"]}) for f in ("linear", "cosine")])
-    if "cfg_b12" in setting:
-        tiny = [f for f in families(12) if f in ("cfg", "early", "early_p")]
-        rows = [at(f, 12) for f in tiny]                                  # and constant CFG with as many steps as the windows, for the decomposition
-        rows += [run("cfg", 2 * N, N, setting["cfg_b12"]) for N in sorted({r["steps"] for r in rows if r["family"] != "cfg"})]
-        write("test_small.yaml", ["A very small budget of 12 U-Net evaluations per image, where additional steps are worth most. DDIM and DPM-Solver++(2M)."],
-              {"split": "test", "n": 500, "scheduler": "ddim"}, rows + [at(f, 12, scheduler="dpm") for f in tiny])
     # HPSv2.1 grows with the guidance weight over the whole tested range, and the early window has a larger weight than constant CFG. To
     # separate the window from the weight, constant CFG also gets the weight of the window, and the window the one of constant CFG.
     crossed = []
@@ -213,6 +191,31 @@ if __name__ == "__main__":
     write("test_weights.yaml", ["Is an early window better because of its extra steps or because of its larger weight? Constant CFG with the weight of",
                                 "the window (cfg_strong) and the window with the weight of constant CFG (early_weak), at every budget."],
           {"split": "test", "n": 500, "scheduler": "ddim"}, crossed)
+    unguided = [r for r in main if (r["family"], r["budget"]) == ("none", 50)]
+    small = [r for r in main if r["budget"] == 20]
+    write("test_extended.yaml", ["Test experiments at 20 and 50 U-Net evaluations per image on all 1,000 test prompts. The run ids are those of",
+                                 "test_main.yaml, so its 500 images per policy are reused and 500 are added."],
+          {"split": "test", "n": 1000, "scheduler": "ddim"},
+          small + main50 + unguided + [r for r in crossed if r["family"] == "cfg_strong" and r["budget"] in (20, 50) and "scheduler" not in r])
+    other = {"cfg": (5, 11, 14), "early": (5, 7.5), "interval": (5, 7.5, 11), "middle": (7.5,)}             # next to the chosen weight
+    write("test_tradeoff.yaml", ["Guidance weights next to the chosen ones, at 50 U-Net evaluations per image: they trace the trade-off between the",
+                                 "distance to real images (KID) and the preference and alignment scores. Not used for any choice."],
+          {"split": "test", "n": 500, "scheduler": "ddim"},
+          [run(f, 50, fixed_steps(setting[f], 50, "ddim"), {**setting[f], "gamma": g}) for f, weights in other.items() for g in weights
+           if g != setting[f]["gamma"]])
+    write("test_dpm.yaml", ["Robustness check: the policies at 20 U-Net evaluations per image with DPM-Solver++(2M) instead of DDIM."],
+          {"split": "test", "n": 500}, [at(f, 20, scheduler="dpm") for f in families(20)])
+    write("test_schedules.yaml", ["Increasing guidance weights (Muse, MDT, Wang et al.) with the same mean weight as the tuned constant CFG."],
+          {"split": "test", "n": 500, "scheduler": "ddim"},
+          [run(f, 50, 25, {"policy": f, "gamma": setting["cfg"]["gamma"]}) for f in ("linear", "cosine")])
+    if "cfg_b12" in setting:
+        tiny = [f for f in families(12) if f in ("cfg", "early", "early_p")]
+        rows = [at(f, 12) for f in tiny]                                  # and constant CFG with as many steps as the windows, for the decomposition
+        rows += [run("cfg", 2 * N, N, setting["cfg_b12"]) for N in sorted({r["steps"] for r in rows if r["family"] != "cfg"})]
+        if setting["cfg_b12"] != default:                                 # what most users of SD 1.5 run
+            rows.append(run("default", 12, 6, default))
+        write("test_small.yaml", ["A very small budget of 12 U-Net evaluations per image, where additional steps are worth most. DDIM and DPM-Solver++(2M)."],
+              {"split": "test", "n": 500, "scheduler": "ddim"}, rows + [at(f, 12, scheduler="dpm") for f in tiny])
     usual = setting["cfg"]["gamma"]
     shares = [{"policy": "window", "pos": "early", "gamma": usual, "p": p} for p in (0.25, 0.5, 0.75)]
     write("test_saving.yaml", ["What a user saves by dropping guidance at the end and changing nothing else: 25 steps with the weight of constant CFG."],

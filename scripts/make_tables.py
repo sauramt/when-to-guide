@@ -33,9 +33,9 @@ OUT = paths.OUT / "tables"
 BLOCKS = ("test_main.yaml", "test_steps.yaml", "test_tradeoff.yaml", "test_extended.yaml", "test_dpm.yaml", "test_schedules.yaml", "test_diversity.yaml",
           "test_small.yaml", "test_saving.yaml")
 NAMES = {                                                                 # family -> name in the tables, in this order
-    "none": "no guidance", "cfg": "constant CFG", "default": r"constant CFG, default $\gamma$", "cfg_strong": "constant CFG, weight of the window",
+    "none": "no guidance", "cfg": "constant CFG", "default": r"constant CFG, default $\gamma$", "cfg_strong": "constant CFG, larger weight",
     "linear": "linear schedule", "cosine": "cosine schedule",
-    "early_weak": "early window, weight of constant CFG", "early": "early window", "middle": "middle window", "late": "late window", "interval": "published interval",
+    "early_weak": "early window, smaller weight", "early": "early window", "middle": "middle window", "late": "late window", "interval": "published interval",
     "ib": "IB-CFG (published)", "ib_late": r"IB-CFG, $\log\beta^* = 7$", "ib_shuffled": r"IB-CFG, $\log\beta^* = 7$, shuffled",
     "ib_cheap": "IB-CFG, reduced cost (ours)", "early_p": "early window, tuned length", "stop": "shift stop (ours)",
     "first75": r"guidance in the first 75\,\%", "first50": r"guidance in the first 50\,\%", "first25": r"guidance in the first 25\,\%"}
