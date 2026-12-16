@@ -18,7 +18,7 @@ if [[ $STEPS == *results* ]]; then
     python ../scripts/make_figures.py > /dev/null
     mkdir -p tables figures
     cp "$OUT/tables/numbers.tex" tables/
-    for t in $(grep -o '\\testtable{[a-z0-9]*}' $NAME.tex | sed 's/.*{\(.*\)}/\1/'); do       # only what the text uses
+    for t in $(grep -o '\\\(test\|side\)table{[a-z0-9]*}' $NAME.tex | sed 's/.*{\(.*\)}/\1/'); do       # only what the text uses
         if [ -f "$OUT/tables/$t.tex" ]; then cp "$OUT/tables/$t.tex" tables/; else echo "no results yet: table $t"; fi
     done
     for f in $(grep -o 'figures/[a-z_0-9]*\.pdf' $NAME.tex | sort -u); do

@@ -206,9 +206,9 @@ def budgets(n=500):
     specs = [s for b in ("test_small.yaml", "test_main.yaml", "test_weights.yaml") if (paths.CONFIGS / b).exists() for s in load_block(paths.CONFIGS / b)
              if (paths.RESULTS / s["id"] / "metrics.json").exists() and s.get("scheduler", "ddim") == "ddim" and s["family"] != "none"]
     runs = {(s["family"], s["budget"]): Run(s, n) for s in specs}
-    levels = sorted({b for f, b in runs if f == "cfg"})
+    levels = sorted({b for f, b in runs if f == "early"})                 # constant CFG also ran with other costs, for the decomposition
     shown = [f for f in ("cfg_strong", "early_p", "early", "interval", "middle", "late") if sum((f, b) in runs for b in levels) > 1]
-    fig, ax = plt.subplots(1, 3, figsize=(WIDTH, 2.0), constrained_layout=True)
+    fig, ax = plt.subplots(1, 3, figsize=(WIDTH, 1.85), constrained_layout=True)
     for a, (key, title) in zip(ax, (("pick", "(a) \u0394 PickScore"), ("hps", "(b) \u0394 HPSv2.1"), ("kid", "(c) \u0394 KID, axis inverted"))):
         a.axhline(0, color=FAMILY["cfg"][1], lw=1.5, zorder=1, label="constant CFG")
         for k, f in enumerate(shown):

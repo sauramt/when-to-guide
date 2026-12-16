@@ -204,7 +204,8 @@ def decomposition(specs, families=("early", "middle", "late"), n=500):
     S(window, Nw) - S(constant, Nc) = [S(constant, Nw) - S(constant, Nc)]  value of the extra steps
                                     + [S(window, Nw) - S(constant, Nw)]    price of guiding only half of the steps
     Nc and Nw are the numbers of steps that the two policies can afford. Both terms are paired differences over the same
-    prompts, so they add up exactly. Returns the LaTeX table of PickScore differences, its Markdown version and the macros.
+    prompts, so they add up exactly. Returns the LaTeX table of PickScore differences (half windows only), a Markdown table that also
+    holds the window of 75 % of the steps, and the macros.
     """
     specs = [s for s in specs if available(s)]
     constant = {s["steps"]: Run(s, n) for s in specs if s["family"] == "cfg"}
@@ -223,17 +224,18 @@ def decomposition(specs, families=("early", "middle", "late"), n=500):
             for k, digits in (("pick", 3), ("hps", 2), ("clip", 2)):
                 x, lo, hi = d[k]
                 macros |= {f"dec-{b}{suffix}-{part}-{k}": f"{x:+.{digits}f}", f"dec-{b}{suffix}-{part}-{k}-ci": f"[{lo:+.{digits}f}, {hi:+.{digits}f}]"}
-        cell = lambda part: "--" if part not in parts else f"${parts[part]['pick'][0]:+.3f}$" + mark(parts[part]["pick"], +1)
-        rows.append([str(b), rf"${ref.spec['steps']} \to {same.spec['steps']}$", cell("steps")] + [cell(f"{f}-{p}") for p in ("price", "net") for f in families])
+        cell = lambda part, digits: "--" if part not in parts else f"${parts[part]['pick'][0]:+.{digits}f}$" + mark(parts[part]["pick"], +1)
+        line = lambda digits: [str(b), rf"${ref.spec['steps']} \to {same.spec['steps']}$", cell("steps", digits)] + [cell(f"{f}-{p}", digits) for p in ("price", "net") for f in families]
+        rows.append((bool(suffix), line(2), line(3)))                     # two digits fit into the report
     head = ["$B$", "$N$", "steps"] + 2 * list(families)
     tex = "\n".join([r"\begin{tabular}{@{}rcr" + "r" * 6 + "@{}}", r"\toprule",
                      r"& & extra & \multicolumn{3}{c}{only half guided} & \multicolumn{3}{c}{sum} \\",
                      r"\cmidrule(lr){4-6}\cmidrule(l){7-9}", " & ".join(head) + r" \\", r"\midrule"]
-                    + [" & ".join(r) + r" \\" for r in rows] + [r"\bottomrule", r"\end{tabular}"]) + "\n"
+                    + [" & ".join(r) + r" \\" for longer, r, _ in rows if not longer] + [r"\bottomrule", r"\end{tabular}"]) + "\n"
     clean = lambda s: s.replace(r"$^{\uparrow}$", " (+)").replace(r"$^{\downarrow}$", " (-)").replace(r"\to", "->").replace("$", "")
     heads = ["B", "N", "extra steps"] + [f"half guided: {f}" for f in families] + [f"sum: {f}" for f in families]
-    md = "\n".join(["| " + " | ".join(heads) + " |", "|" + "---|" * len(heads)] + ["| " + " | ".join(clean(c) for c in r) + " |" for r in rows])
-    return (tex, md, macros) if rows else (None, None, {})
+    md = "\n".join(["| " + " | ".join(heads) + " |", "|" + "---|" * len(heads)] + ["| " + " | ".join(clean(c) for c in r) + (" (window of 75 %) |" if longer else " |") for longer, _, r in rows])
+    return (tex, md, macros) if any(not longer for longer, *_ in rows) else (None, None, macros)
 
 
 def equal_weights(specs, n=500):
@@ -259,7 +261,8 @@ def equal_weights(specs, n=500):
         if strong:
             equal = [s for s in specs if here(s) and s["family"] not in ("cfg", "cfg_strong", "default")
                      and s["policy"].get("gamma") == strong["policy"]["gamma"]]
-            out[f"same{name}"] = rows_of([strong, *equal], ref_family=strong["family"], n=n)
+            sizes = [read_json(paths.RESULTS / s["id"] / "metrics.json")["n"] for s in (strong, *equal) if available(s)]
+            out[f"same{name}"] = rows_of([strong, *equal], ref_family=strong["family"], n=None if min(sizes) >= 1000 else n)     # all 1,000 prompts, if every run has them
     return out
 
 
@@ -409,7 +412,7 @@ if __name__ == "__main__":
         macros |= pair_macros(name, rows)
         for f, r, d in rows:
             key = f"{name}-{f}"
-            macros |= {f"{key}-N": str(r.spec["steps"]), f"{key}-C": f"{r.nfe:.1f}", f"{key}-n": str(r.n),
+            macros |= {f"{key}-N": str(r.spec["steps"]), f"{key}-C": f"{r.nfe:.1f}", f"{key}-n": f"{r.n:,}",
                        f"{key}-gamma": f"{r.spec['policy'].get('gamma', 1):g}"}
             for k, digits in (("clip", 2), ("pick", 3), ("hps", 2)):
                 macros[f"{key}-{k}"] = f"{r.score[k].mean():.{digits}f}"
@@ -428,11 +431,19 @@ if __name__ == "__main__":
                 row |= {f"d_{k}": x, f"d_{k}_lo": lo, f"d_{k}_hi": hi}
             csv_rows.append(row)
 
-    # Constant CFG and the windows with every tested weight at 50 evaluations: weight-<family>-<gamma>-<score>, e.g. weight-cfg-14-kid.
-    for s in specs:
-        if s["budget"] == 50 and s.get("scheduler", "ddim") == "ddim" and s["family"] != "none" and "gamma" in s["policy"] and available(s):
-            r, key = Run(s, 500), f"weight-{s['family']}-{s['policy']['gamma']:g}"
-            macros |= {f"{key}-pick": f"{r.score['pick'].mean():.2f}", f"{key}-hps": f"{r.score['hps'].mean():.2f}", f"{key}-kid": f"{r.kid:.2f}"}
+    # Constant CFG and the windows with every tested weight at 50 evaluations: weight-<family>-<gamma>-<score>, e.g. weight-cfg-14-kid,
+    # and the difference to constant CFG with the same weight, the comparison of the IB-CFG paper: weight-<family>-<gamma>-d<score>.
+    plain = {"cfg_strong": "cfg", "early_weak": "early"}                  # the names of test_weights.yaml for the same policies with another weight
+    weighted = {(plain.get(s["family"], s["family"]), s["policy"]["gamma"]): Run(s, 500) for s in specs if s["budget"] == 50 and s.get("scheduler", "ddim") == "ddim"
+                and s["family"] != "none" and "gamma" in s["policy"] and available(s)}
+    for (f, g), r in weighted.items():
+        key = f"weight-{f}-{g:g}"
+        macros |= {f"{key}-pick": f"{r.score['pick'].mean():.2f}", f"{key}-hps": f"{r.score['hps'].mean():.2f}", f"{key}-kid": f"{r.kid:.2f}"}
+        if f != "cfg" and ("cfg", g) in weighted:
+            for k, (x, lo, hi) in r.versus(weighted["cfg", g]).items():
+                if k in ("pick", "hps", "clip", "kid"):
+                    digits = 3 if k == "pick" else 2
+                    macros |= {f"{key}-d{k}": f"{x:+.{digits}f}", f"{key}-d{k}-ci": f"[{lo:+.{digits}f}, {hi:+.{digits}f}]"}
 
     dec_tex, dec_md, dec_macros = decomposition(ddim)
     if dec_tex:
@@ -449,6 +460,19 @@ if __name__ == "__main__":
         distance = read_json(paths.RESULTS / f"distance_{name}.json")
         if distance:
             macros |= distance_macros(name, distance, {s["id"]: s["family"] for s in specs})
+    timing = read_json(paths.RESULTS / "timing.json")                     # seconds per image: time-<run>-b<batch size>, e.g. time-N25_cfg_g7.5-b1
+    for r in (timing or {"runs": []})["runs"]:
+        for b in (1, 4):
+            macros[f"time-{r['id'].replace('test_', '')}-b{b}"] = f"{r[f'batch{b}']['seconds_per_image']:.2f}"
+    blind = read_json(paths.RESULTS / "blind_votes.json")                 # votes of people (scripts/blind_votes.py): blind-<family><budget>-<value>
+    if blind:
+        macros |= {"blind-people": str(blind["kept"]), "blind-leftout": str(blind["people"] - blind["kept"])}
+        for name, v in blind["comparisons"].items():
+            key, pct = "blind-" + name.replace(":", ""), lambda x: f"{100 * x:.0f}"
+            macros |= {f"{key}-votes": str(v["votes"]), f"{key}-none": pct(v["same"]), f"{key}-balance": f"{v['balance']:+.2f}", f"{key}-balance-ci": f"[{v['low']:+.2f}, {v['high']:+.2f}]"}
+            if "share" in v:                                              # among the votes for one of the two images
+                macros |= {f"{key}-share": pct(v["share"]), f"{key}-share-ci": "[{}, {}]".format(*map(pct, v["share_interval"])), f"{key}-pick": pct(v["pick_expects"]),
+                           f"{key}-hps": pct(v["hps_expects"]), f"{key}-agree": pct(v["pick_agrees"])}
     moved = read_json(paths.RESULTS / "guidance_shift.json")
     if moved:
         macros |= shift_macros(moved)

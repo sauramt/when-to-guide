@@ -197,7 +197,7 @@ if __name__ == "__main__":
     write("test_extended.yaml", ["Test experiments at 20 and 50 U-Net evaluations per image on all 1,000 test prompts. The run ids are those of",
                                  "test_main.yaml, so its 500 images per policy are reused and 500 are added."],
           {"split": "test", "n": 1000, "scheduler": "ddim"},
-          small + main50 + unguided + [r for r in crossed if r["family"] == "cfg_strong" and r["budget"] in (20, 50) and "scheduler" not in r])
+          small + main50 + ([late] if late["id"] != ib["id"] else []) + unguided + [r for r in crossed if r["family"] == "cfg_strong" and r["budget"] in (20, 50) and "scheduler" not in r])
     other = {"cfg": (5, 11, 14), "early": (5, 7.5), "interval": (5, 7.5, 11), "middle": (7.5,)}             # next to the chosen weight
     write("test_tradeoff.yaml", ["Guidance weights next to the chosen ones, at 50 U-Net evaluations per image: they trace the trade-off between the",
                                  "distance to real images (KID) and the preference and alignment scores. Not used for any choice."],

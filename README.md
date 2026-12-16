@@ -9,38 +9,39 @@ claim was tested on different models and metrics, and the most recent method sti
 This project compares these choices on one model (Stable Diffusion 1.5) **at equal compute**, ports the NeurIPS 2026
 method IB-CFG to it, and makes that method cheaper. Nothing is trained.
 
-**Status (16 December, 16:30): all settings are chosen on the validation prompts, the test runs are on their way** (they end on 17 December). The numbers of the
-report will come from 1,000 test prompts.
+<!-- results -->
+## Results (500 test prompts, 50 U-Net evaluations per image)
 
-## Test results so far (500 test prompts, 50 U-Net evaluations per image)
+| Policy | Steps | Weight | PickScore against constant CFG | HPSv2.1 | KID (×10⁻³, lower is better) |
+|---|---|---|---|---|---|
+| constant CFG | 25 | 7.5 | reference (21.47) | 25.68 | 3.35 |
+| early window, first 75 % | 28 | 11 | +0.01 [−0.03, +0.04] | 26.05 | 4.10 |
+| shift stop (ours): a stop for every image | 30 | 11 | −0.04 [−0.08, +0.01] | 25.85 | 4.88 |
+| early window, first half | 33 | 11 | −0.07 [−0.11, −0.03] | 25.73 | 4.75 |
+| IB-CFG, log β* = 10 (the threshold of the paper for SD3) | 25 | 14 | −0.16 [−0.21, −0.10] | 25.73 | 3.98 |
+| IB-CFG, reduced cost (ours) | 30 | 14 | −0.18 [−0.24, −0.12] | 25.60 | 3.79 |
+| published interval | 29 | 11 | −0.23 [−0.29, −0.16] | 25.21 | 3.04 |
+| middle window | 33 | 14 | −0.32 [−0.38, −0.25] | 25.16 | 3.50 |
+| IB-CFG, log β* = 7 | 25 | 14 | −0.39 [−0.46, −0.32] | 24.76 | 3.22 |
+| late window | 33 | 14 | −0.71 [−0.78, −0.63] | 23.81 | 6.48 |
+| no guidance | 50 | 1 | −1.87 [−1.97, −1.77] | 19.15 | 17.78 |
 
-| Policy | Steps | Weight | PickScore against constant CFG | KID (×10⁻³, lower is better) |
-|---|---|---|---|---|
-| constant CFG | 25 | 7.5 | reference (21.47) | 3.35 |
-| early window, first 75 % | 28 | 11 | +0.01 [−0.03, +0.04] | 4.10 |
-| shift stop (ours): stops for every image | 30 | 11 | −0.04 [−0.08, +0.01] | 4.88 |
-| early window, first half | 33 | 11 | −0.07 [−0.11, −0.03] | 4.75 |
-| IB-CFG, log β* = 10 (the threshold of the paper for SD3) | 25 | 14 | −0.16 [−0.21, −0.10] | 3.98 |
-| IB-CFG, reduced cost (ours) | 30 | 14 | −0.18 [−0.24, −0.12] | 3.79 |
-| published interval | 29 | 11 | −0.22 [−0.29, −0.16] | 3.04 |
-| middle window | 33 | 14 | −0.32 [−0.38, −0.25] | 3.50 |
-| IB-CFG, log β* = 7 | 25 | 14 | −0.39 [−0.46, −0.32] | 3.22 |
-| late window | 33 | 14 | −0.71 [−0.78, −0.63] | 6.48 |
+PickScore predicts which of two images people prefer; the differences are paired, with 95 % confidence intervals. Every policy has the guidance weight that was best for it on separate validation prompts.
 
-- No policy beats constant CFG at this budget. Guiding the first 75 % of the steps is level with it; the later guidance starts, the more is lost.
-- IB-CFG, which decides for every image when guidance starts, is worse than constant CFG at both thresholds. Our cheaper version skips evaluations that it does not need, but the steps bought with them do not help.
-- The decision of IB-CFG does not fit the image. We gave its switch-on steps (log β* = 7) to other prompts at random and the images were as good: difference +0.01 [−0.07, +0.09]. How much is lost depends on how late guidance starts
-  (right plot below), not on which image gets which step.
-- IB-CFG does bring the images closer to real photos than constant CFG with the same weight 14 (KID 3.98 against 5.63), which agrees with the FID gains of its paper. Constant CFG with the usual weight 7.5 reaches 3.35 and has the better PickScore.
-- A stop that is decided for every image (shift stop) is no better than a fixed window of the same cost.
-- The *guidance shift* (explained below) predicts the test scores of the seven fixed schedules with an error of 0.09 PickScore; with the mean weight the error is 0.24, as large as the spread of the scores.
+- **With 50 evaluations per image no policy beats constant CFG**. Guiding the first 75 % of the steps comes closest; the later guidance starts, the more is lost.
+- **IB-CFG** decides for every image when guidance starts. It is worse than constant CFG at both thresholds, and its decision does not fit the image: with its switch-on steps given to other prompts at random the images are as good (+0.01 [−0.07, +0.09]). Our cheaper version skips evaluations that it does not need, but the steps bought with them do not help.
+- With the same weight 14, IB-CFG is closer to real photos than constant CFG (KID 3.98 against 5.63), as its paper reports for FID. Constant CFG with the usual weight 7.5 reaches 3.35 and has the better PickScore.
+- **One measured quantity explains the order.** The *guidance shift* S adds up how far guidance moves the image at every step. Fitted on the validation prompts, the curve "PickScore against S" predicts the 7 fixed schedules of the test stage with an error of 0.09; with the mean guidance weight the error is 0.24. It fails for extreme weights late in the trajectory and for IB-CFG.
+
+Some test runs are still on their way; their lines appear here when they are finished.
+
+![Difference to constant CFG for every budget](docs/figures/budgets.png)
+
+![Scores against the mean weight and against the guidance shift; shift per step](docs/figures/shift.png)
 
 ![IB-CFG: its statistic, the step at which it switches guidance on, and the loss by switch-on step](docs/figures/signals.png)
 
-**With 20 evaluations per image the picture changes,** because every additional step is worth more: the early window with 13 steps is level with constant CFG with 10 steps
-in PickScore (+0.04 [−0.01, +0.08]), but worse in CLIP score (−0.33) and KID (+1.34). The middle and the late window lose at this budget as well (−0.25 and −0.54).
-In HPSv2.1 the early window is better (+0.54 [+0.38, +0.71]), but **this gain probably comes from its larger guidance weight** (11 instead of 7.5), not from the window: on the
-validation prompts constant CFG with weight 11 has an even higher HPSv2.1 (by 0.28) and the same PickScore. The test runs with equal weights are on their way, and so is a blind test with people.
+<!-- /results -->
 
 ## Results on the validation prompts
 
@@ -81,6 +82,7 @@ for every image −0.03 [−0.09, +0.03], IB-CFG at its best threshold (log β* 
 
 `report/` holds the LaTeX source in the style of the NeurIPS conference (single column, at most 8 pages) and the current `draft.pdf`; red text marks what is still
 open. To edit it, change `GenAI_Final_WhenToGuide_Group8.tex`. The numbers, tables and plots in it are written by `scripts/make_tables.py` and `make_figures.py`.
+Sentences between `%[KEY` and `%]KEY` depend on results that are still arriving and are rewritten until 21 December; a sentence that you edit is kept.
 `bash report/build.sh pdf` compiles it, or upload the folder to Overleaf. The names and student numbers of the authors are in `report/authors.tex`, which is not in
 this public repository.
 

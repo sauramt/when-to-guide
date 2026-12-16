@@ -33,7 +33,7 @@ runs:
 ## The blocks
 
 The blocks that start with `val_` and `signals.yaml` use the 200 validation prompts only. Their results choose the settings (`selection.yaml` holds the rule, `selected.yaml` the
-chosen values), from which `scripts/make_test_blocks.py` writes the test blocks. In total about 10,400 images on validation prompts and 46,200 on test prompts; a run that belongs to two blocks is generated once.
+chosen values), from which `scripts/make_test_blocks.py` writes the test blocks. In total about 10,400 images on validation prompts and 46,700 on test prompts; a run that belongs to two blocks is generated once.
 
 | Block | Prompts × runs | Purpose |
 |---|---|---|
