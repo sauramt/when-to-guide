@@ -9,7 +9,40 @@ claim was tested on different models and metrics, and the most recent method sti
 This project compares these choices on one model (Stable Diffusion 1.5) **at equal compute**, ports the NeurIPS 2026
 method IB-CFG to it, and makes that method cheaper. Nothing is trained.
 
-**Status: experiments in progress.** Results, figures and the demo are added as they are finished.
+**Status (16 December): tuning on the validation prompts is almost finished, the test runs start today.** The results below are
+from 100 to 200 validation prompts and serve to choose settings; the numbers of the report will come from 1,000 other prompts.
+
+## Preliminary results (validation prompts)
+
+All policies at the same cost of 50 U-Net evaluations per image, each with its best guidance weight; PickScore predicts human
+preference, differences are paired, with 95 % confidence intervals.
+
+| Policy | Steps | Best weight | PickScore against constant CFG |
+|---|---|---|---|
+| constant CFG | 25 | 7.5 | reference (21.76) |
+| early window (first half) | 33 | 11 | −0.08 [−0.19, +0.02] |
+| published interval | 29 | 11 | −0.22 [−0.35, −0.11] |
+| middle window | 33 | 14 | −0.32 [−0.46, −0.19] |
+| IB-CFG, log β* = 7 | 25 | 14 | −0.51 [−0.69, −0.34] |
+| late window | 33 | 14 | −0.84 [−1.00, −0.68] |
+
+With the weights fixed, 200 prompts for the length of the window and the threshold of IB-CFG: guiding the first 75 % of the steps −0.01 [−0.06, +0.05], our stop rule
+for every image −0.03 [−0.09, +0.03], IB-CFG at its best threshold (log β* = 10, which starts at the first step for most images) −0.15 [−0.25, −0.06].
+
+1. **The beginning matters most.** Guiding only the first half of the steps comes close to guiding all of them; guiding only the last half loses the prompt.
+
+   ![PickScore and CLIP score of every policy for four guidance weights](docs/figures/gamma.png)
+
+2. **One measured quantity explains the order.** The *guidance shift* S adds up how far guidance moves the image at every step. Against the mean guidance
+   weight the policies lie on different curves; against S the fixed schedules fall on one. IB-CFG lies below it, because it guides some images from
+   the first step and others never.
+
+   ![Scores against the mean weight and against the guidance shift](docs/figures/shift.png)
+
+3. **The switch-on rule of IB-CFG is noisy on this model.** Its statistic is dominated by a term without guidance information, and with the same prompt and
+   another initial noise guidance starts at another step (the prompt explains about 40 % of the variance of the switch-on step).
+
+   ![Signals along the sampling trajectory](docs/figures/signals.png)
 
 ## Policies
 

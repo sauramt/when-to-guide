@@ -1,0 +1,13 @@
+# Guidance weights next to the chosen ones, at 50 U-Net evaluations per image: they trace the trade-off between the
+# distance to real images (KID) and the preference and alignment scores. Not used for any choice.
+# Written by scripts/make_test_blocks.py from results/selection.json: do not edit by hand.
+defaults: {split: test, n: 500, scheduler: ddim}
+runs:
+  - {id: test_N25_cfg_g5, family: cfg, budget: 50, steps: 25, policy: {policy: cfg, gamma: 5}}
+  - {id: test_N25_cfg_g11, family: cfg, budget: 50, steps: 25, policy: {policy: cfg, gamma: 11}}
+  - {id: test_N25_cfg_g14, family: cfg, budget: 50, steps: 25, policy: {policy: cfg, gamma: 14}}
+  - {id: test_N33_early_g5, family: early, budget: 50, steps: 33, policy: {policy: window, pos: early, gamma: 5, p: 0.5}}
+  - {id: test_N33_early_g7.5, family: early, budget: 50, steps: 33, policy: {policy: window, pos: early, gamma: 7.5, p: 0.5}}
+  - {id: test_N29_tw812-72_g5, family: interval, budget: 50, steps: 29, policy: {policy: timestep_window, gamma: 5, t_on: 812, t_off: 72}}
+  - {id: test_N29_tw812-72_g7.5, family: interval, budget: 50, steps: 29, policy: {policy: timestep_window, gamma: 7.5, t_on: 812, t_off: 72}}
+  - {id: test_N33_middle_g7.5, family: middle, budget: 50, steps: 33, policy: {policy: window, gamma: 7.5, pos: middle, p: 0.5}}

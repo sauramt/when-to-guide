@@ -40,6 +40,8 @@ SCORES = ("pick", "clip", "hps")
 FITTED = ("signals.yaml", "val_gamma.yaml")                               # 17 runs: no guidance, constant CFG and the half windows
 NEW = ("val_interval_gamma.yaml", "val_gamma_edge.yaml", "val_ib_gamma.yaml", "val_ib_beta.yaml")      # scored afterwards
 
+BOUNDS = ([-np.inf, 0, 1e-3], np.inf)                                     # of low, gain, scale: the curve rises and saturates
+
 
 def shift(run, n):
     """Guidance shift S and mean of gamma - 1, per image, for the first n prompts of a run (sample 0)."""
@@ -84,7 +86,7 @@ def analyse(rows, new=()):
         for k in SCORES:
             y = np.array([r[k] for r in (*rows, *new)])
             fit = {"spearman": float(spearmanr(every, y)[0]), "spearman_fitted": float(spearmanr(a, y[:len(a)])[0])}
-            p, _ = curve_fit(curve, a, y[:len(a)], p0=(y[:len(a)].min(), np.ptp(y[:len(a)]), a.max() / 4), maxfev=50_000)
+            p, _ = curve_fit(curve, a, y[:len(a)], p0=(y[:len(a)].min(), np.ptp(y[:len(a)]), a.max() / 4), bounds=BOUNDS, max_nfev=50_000)
             fit |= {"low": float(p[0]), "gain": float(p[1]), "scale": float(p[2]), "residual_sd": float(np.std(y[:len(a)] - curve(a, *p)))}
             if len(b):
                 fit["new_error_mean"] = float(np.mean(y[len(a):] - curve(b, *p)))
@@ -92,7 +94,7 @@ def analyse(rows, new=()):
             out[f"{x}:{k}"] = fit
             if x == "shift":                                              # the curve at the level of single images
                 means = lambda _, *q: np.array([curve(r["images"], *q).mean() for r in rows])
-                q, _ = curve_fit(means, a, y[:len(a)], p0=p, maxfev=50_000)
+                q, _ = curve_fit(means, a, y[:len(a)], p0=p, bounds=BOUNDS, max_nfev=50_000)
                 for r in (*rows, *new):
                     r[f"{k}_mean_curve"] = float(curve(r["shift"], *p))            # all images with the mean shift
                     r[f"{k}_image_curve"] = float(curve(r["images"], *q).mean())   # every image with its own shift
@@ -121,6 +123,21 @@ def show(name, r):
               f"mean over images {p['pick_image_curve']:.2f}   HPSv2.1 {p['hps']:.2f}, {p['hps_mean_curve']:.2f}, {p['hps_image_curve']:.2f}")
 
 
+def transfer(val, test):
+    """Predict the test runs with the curves of the validation prompts. Other prompts have another mean score, so one constant
+    per score is estimated from the test runs; the shape of the curve and the order of the runs are not adjusted."""
+    out = {}
+    for x in ("shift", "mean_weight"):
+        for k in SCORES:
+            f = val[f"{x}:{k}"]
+            predicted = curve(np.array([r[x] for r in test["runs"]]), f["low"], f["gain"], f["scale"])
+            y = np.array([r[k] for r in test["runs"]])
+            error = (y - predicted) - np.mean(y - predicted)
+            out[f"{x}:{k}"] = {"offset": float(np.mean(y - predicted)), "rms": float(np.sqrt(np.mean(error ** 2))),
+                               "spread": float(y.std()), "spearman": float(spearmanr(predicted, y)[0])}
+    return out
+
+
 if __name__ == "__main__":
     scored = lambda run: (paths.RESULTS / run / "scores.npz").exists()
     sweep = lambda blocks: [row(s["id"], family(s["policy"]), 100) for s in
@@ -134,4 +151,8 @@ if __name__ == "__main__":
     if len(test) >= 8:
         out["test"] = analyse([row(s["id"], s["family"], 500) for s in test])
         show("test prompts, 50 U-Net evaluations per image", out["test"])
+        out["transfer"] = transfer(out["val"], out["test"])
+        for name, e in out["transfer"].items():
+            print(f"  curve of the validation prompts on the test runs, {name:16s}: rms error {e['rms']:.3f} (spread of the runs {e['spread']:.3f}), "
+                  f"rank correlation {e['spearman']:.3f}")
     json.dump(out, open(paths.RESULTS / "guidance_shift.json", "w"), indent=1)

@@ -1,0 +1,9 @@
+# Cheaper versions of IB-CFG at the threshold chosen in val_ib_beta.yaml (log beta* = 10), each with the number of steps that fits about 50 U-Net
+# evaluations per image: the unconditional branch is probed at every second step before the switch-on, and guidance stops when its shift has
+# become small or at a fixed timestep. 200 validation prompts.
+defaults: {split: val, n: 200, scheduler: ddim}
+runs:
+  - {id: val_N26_ib10_k2_g14, steps: 26, policy: {policy: ib, gamma: 14, log_beta: 10, k: 2}}
+  - {id: val_N29_ib10_k2_shift0.1_g14, steps: 29, policy: {policy: ib, gamma: 14, log_beta: 10, k: 2, stop: [shift, 0.1]}}
+  - {id: val_N34_ib10_k2_shift0.2_g14, steps: 34, policy: {policy: ib, gamma: 14, log_beta: 10, k: 2, stop: [shift, 0.2]}}
+  - {id: val_N30_ib10_k2_time250_g14, steps: 30, policy: {policy: ib, gamma: 14, log_beta: 10, k: 2, stop: [time, 250]}}

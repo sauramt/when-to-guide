@@ -1,0 +1,7 @@
+# Constant CFG with the number of steps of the half windows, at a higher cost. Compared with constant CFG at the budget it gives
+# the value of the extra steps, and compared with the windows the price of guiding only half of them.
+# Written by scripts/make_test_blocks.py from results/selection.json: do not edit by hand.
+defaults: {split: test, n: 500, scheduler: ddim}
+runs:
+  - {id: test_N33_cfg_g7.5, family: cfg, budget: 66, steps: 33, policy: {policy: cfg, gamma: 7.5}}
+  - {id: test_N13_cfg_g7.5, family: cfg, budget: 26, steps: 13, policy: {policy: cfg, gamma: 7.5}}

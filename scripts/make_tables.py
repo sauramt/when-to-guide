@@ -277,6 +277,10 @@ def adaptivity_macros(r):
 def shift_macros(r):
     """Numbers of scripts/guidance_shift.py for the text: shift-<part>-<x>-<score>-<value>, x = S or weight."""
     m = {}
+    for name, e in r.pop("transfer", {}).items():                         # validation curves applied to the test runs
+        x, k = name.split(":")
+        key = f"shift-transfer-{'S' if x == 'shift' else 'weight'}-{k}"
+        m |= {f"{key}-rms": f"{e['rms']:.2f}", f"{key}-spread": f"{e['spread']:.2f}", f"{key}-rho": f"{e['spearman']:.3f}"}
     for part, v in r.items():
         m |= {f"shift-{part}-runs": str(len(v["runs"])), f"shift-{part}-fitted": str(v["n_fitted"])}
         for x, name in (("shift", "S"), ("mean_weight", "weight")):

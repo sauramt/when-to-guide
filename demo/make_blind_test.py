@@ -28,7 +28,7 @@ from wtg import data, paths                                      # noqa: E402
 from wtg.data import load_block                                  # noqa: E402
 
 # (budget, family compared with constant CFG): half of the steps at equal cost, the rule that decides per image, the small budget
-COMPARISONS = ((50, "early"), (50, "ib_late"), (20, "early_p"))
+COMPARISONS = ((50, "early"), (50, "ib_late"), (20, "early"))
 SIZE, QUALITY, SEED = 448, 88, 8                                          # pixels and JPEG quality; seed of the choice of prompts
 
 PAGE = """<!doctype html>

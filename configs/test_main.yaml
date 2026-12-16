@@ -1,0 +1,29 @@
+# Test experiments on the first 500 test prompts (j = 200 .. 699).
+# Written by scripts/make_test_blocks.py from results/selection.json: do not edit by hand.
+defaults: {split: test, n: 500, scheduler: ddim}
+runs:
+  - {id: test_N25_cfg_g7.5, family: cfg, budget: 50, steps: 25, policy: {policy: cfg, gamma: 7.5}}
+  - {id: test_N33_early_g11, family: early, budget: 50, steps: 33, policy: {policy: window, pos: early, gamma: 11, p: 0.5}}
+  - {id: test_N33_middle_g14, family: middle, budget: 50, steps: 33, policy: {policy: window, gamma: 14, pos: middle, p: 0.5}}
+  - {id: test_N33_late_g14, family: late, budget: 50, steps: 33, policy: {policy: window, gamma: 14, pos: late, p: 0.5}}
+  - {id: test_N29_tw812-72_g11, family: interval, budget: 50, steps: 29, policy: {policy: timestep_window, gamma: 11, t_on: 812, t_off: 72}}
+  - {id: test_N28_early_p0.75_g11, family: early_p, budget: 50, steps: 28, policy: {policy: window, pos: early, gamma: 11, p: 0.75}}
+  - {id: test_N30_ibon_shift0.1_g11, family: stop, budget: 50, steps: 30, policy: {policy: ib, gamma: 11, log_beta: null, stop: [shift, 0.1]}}
+  - {id: test_N25_ib10_g14, family: ib, budget: 50, steps: 25, policy: {policy: ib, gamma: 14, log_beta: 10}}
+  - {id: test_N10_cfg_g7.5, family: cfg, budget: 20, steps: 10, policy: {policy: cfg, gamma: 7.5}}
+  - {id: test_N13_early_g11, family: early, budget: 20, steps: 13, policy: {policy: window, pos: early, gamma: 11, p: 0.5}}
+  - {id: test_N13_middle_g14, family: middle, budget: 20, steps: 13, policy: {policy: window, gamma: 14, pos: middle, p: 0.5}}
+  - {id: test_N13_late_g14, family: late, budget: 20, steps: 13, policy: {policy: window, gamma: 14, pos: late, p: 0.5}}
+  - {id: test_N11_tw812-72_g11, family: interval, budget: 20, steps: 11, policy: {policy: timestep_window, gamma: 11, t_on: 812, t_off: 72}}
+  - {id: test_N12_ibon_shift0.1_g11, family: stop, budget: 20, steps: 12, policy: {policy: ib, gamma: 11, log_beta: null, stop: [shift, 0.1]}}
+  - {id: test_N19_cfg_g7.5, family: cfg, budget: 38, steps: 19, policy: {policy: cfg, gamma: 7.5}}
+  - {id: test_N25_early_g11, family: early, budget: 38, steps: 25, policy: {policy: window, pos: early, gamma: 11, p: 0.5}}
+  - {id: test_N25_middle_g14, family: middle, budget: 38, steps: 25, policy: {policy: window, gamma: 14, pos: middle, p: 0.5}}
+  - {id: test_N25_late_g14, family: late, budget: 38, steps: 25, policy: {policy: window, gamma: 14, pos: late, p: 0.5}}
+  - {id: test_N21_tw812-72_g11, family: interval, budget: 38, steps: 21, policy: {policy: timestep_window, gamma: 11, t_on: 812, t_off: 72}}
+  - {id: test_N21_early_p0.75_g11, family: early_p, budget: 38, steps: 21, policy: {policy: window, pos: early, gamma: 11, p: 0.75}}
+  - {id: test_N23_ibon_shift0.1_g11, family: stop, budget: 38, steps: 23, policy: {policy: ib, gamma: 11, log_beta: null, stop: [shift, 0.1]}}
+  - {id: test_N25_none, family: none, budget: 25, steps: 25, policy: {policy: none}}
+  - {id: test_N50_none, family: none, budget: 50, steps: 50, policy: {policy: none}}
+  - {id: test_N25_ib7_g14, family: ib_late, budget: 50, steps: 25, policy: {policy: ib, gamma: 14, log_beta: 7}}
+  - {id: test_N25_ib7_g14_shuffled, family: ib_shuffled, budget: 50, steps: 25, policy: {policy: given_onset, gamma: 14, source: test_N25_ib7_g14, shuffle: true}}

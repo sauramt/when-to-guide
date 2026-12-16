@@ -1,0 +1,6 @@
+# Increasing guidance weights (Muse, MDT, Wang et al.) with the same mean weight as the tuned constant CFG.
+# Written by scripts/make_test_blocks.py from results/selection.json: do not edit by hand.
+defaults: {split: test, n: 500, scheduler: ddim}
+runs:
+  - {id: test_N25_linear_g7.5, family: linear, budget: 50, steps: 25, policy: {policy: linear, gamma: 7.5}}
+  - {id: test_N25_cosine_g7.5, family: cosine, budget: 50, steps: 25, policy: {policy: cosine, gamma: 7.5}}
