@@ -9,21 +9,27 @@ claim was tested on different models and metrics, and the most recent method sti
 This project compares these choices on one model (Stable Diffusion 1.5) **at equal compute**, ports the NeurIPS 2026
 method IB-CFG to it, and makes that method cheaper. Nothing is trained.
 
-**Status (16 December): the settings are chosen on the validation prompts, the test runs are on their way** (they end on 17 December). The numbers of the
+**Status (16 December, 15:30): all settings are chosen on the validation prompts, the test runs are on their way** (they end on 17 December). The numbers of the
 report will come from 1,000 test prompts.
 
-## First test results (500 test prompts, 50 U-Net evaluations per image)
+## Test results so far (500 test prompts, 50 U-Net evaluations per image)
 
 | Policy | Steps | Weight | PickScore against constant CFG | KID (×10⁻³, lower is better) |
 |---|---|---|---|---|
 | constant CFG | 25 | 7.5 | reference (21.47) | 3.35 |
-| early window (first half) | 33 | 11 | −0.07 [−0.11, −0.03] | 4.75 |
+| early window, first 75 % | 28 | 11 | +0.01 [−0.03, +0.04] | 4.10 |
+| shift stop (ours): stops for every image | 30 | 11 | −0.04 [−0.08, +0.01] | 4.88 |
+| early window, first half | 33 | 11 | −0.07 [−0.11, −0.03] | 4.75 |
+| IB-CFG, log β* = 10 (the threshold of the paper for SD3) | 25 | 14 | −0.16 [−0.21, −0.10] | 3.98 |
+| IB-CFG, reduced cost (ours) | 30 | 14 | −0.18 [−0.24, −0.12] | 3.79 |
 | published interval | 29 | 11 | −0.22 [−0.29, −0.16] | 3.04 |
 | middle window | 33 | 14 | −0.32 [−0.38, −0.25] | 3.50 |
+| IB-CFG, log β* = 7 | 25 | 14 | −0.39 [−0.46, −0.32] | 3.22 |
 | late window | 33 | 14 | −0.71 [−0.78, −0.63] | 6.48 |
 
-IB-CFG with log β* = 7 (weight 14) loses 0.39 [0.32, 0.46]. The order is the one of the validation prompts. At this budget none of the policies beats constant CFG
-with fewer steps; the early window comes closest in PickScore, while the interval keeps the images as close to real photos as constant CFG does.
+- No policy beats constant CFG at this budget. Guiding the first 75 % of the steps is level with it; the later guidance starts, the more is lost.
+- IB-CFG, which decides for every image when guidance starts, is worse than constant CFG at both thresholds. Our cheaper version skips evaluations that it does not need, but the steps bought with them do not help.
+- A stop that is decided for every image (shift stop) is no better than a fixed window of the same cost.
 
 **With 20 evaluations per image the picture changes,** because every additional step is worth more: the early window with 13 steps is level with constant CFG with 10 steps
 in PickScore (+0.04 [−0.01, +0.08]), but worse in CLIP score (−0.33) and KID (+1.34). The middle and the late window lose at this budget as well (−0.25 and −0.54).

@@ -19,6 +19,7 @@ excludes zero. The reference of every comparison is constant CFG with the same b
 
 import csv
 import json
+import re
 import sys
 from pathlib import Path
 
@@ -421,7 +422,8 @@ if __name__ == "__main__":
                     macros |= {f"{key}-share": f"{x:.0f}", f"{key}-share-ci": f"[{lo:.0f}, {hi:.0f}]"}
                     continue
                 digits = {"clip": 2, "pick": 3, "hps": 2, "kid": 2, "lpips": 3}[k]
-                macros |= {f"{key}-d{k}": f"{x:+.{digits}f}", f"{key}-d{k}-ci": f"[{lo:+.{digits}f}, {hi:+.{digits}f}]"}
+                macros |= {f"{key}-d{k}": f"{x:+.{digits}f}", f"{key}-d{k}-ci": f"[{lo:+.{digits}f}, {hi:+.{digits}f}]",
+                           f"{key}-d{k}-abs": f"{abs(x):.{digits}f}"}         # the size, for "loses ..." and "better by ..."
                 row |= {f"d_{k}": x, f"d_{k}_lo": lo, f"d_{k}_hi": hi}
             csv_rows.append(row)
 
@@ -452,7 +454,8 @@ if __name__ == "__main__":
     # Numbers for the text: \num{main-early-pick} prints the value; an unknown key is a visible error in the PDF.
     text = ("% Written by scripts/make_tables.py: do not edit.\n"
             "\\newcommand{\\num}[1]{\\ifcsname wtg@#1\\endcsname\\csname wtg@#1\\endcsname\\else\\textbf{??#1??}\\fi}\n")
-    text += "".join(f"\\expandafter\\def\\csname wtg@{k}\\endcsname{{{v}}}\n" for k, v in sorted(macros.items()))
+    minus = lambda v: re.sub(r"-(?=\d)", r"\\ensuremath{-}", v)             # a minus sign and not a hyphen, also outside formulas
+    text += "".join(f"\\expandafter\\def\\csname wtg@{k}\\endcsname{{{minus(v)}}}\n" for k, v in sorted(macros.items()))
     (OUT / "numbers.tex").write_text(text, encoding="utf8", newline="\n")
     if csv_rows:
         fields = list(dict.fromkeys(k for r in csv_rows for k in r))

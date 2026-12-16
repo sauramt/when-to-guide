@@ -31,6 +31,7 @@ FAMILY = {
     "cfg": ("constant CFG", "#257de0", "o"),
     "cfg_strong": ("constant CFG, weight 11", "#257de0", "o"),            # the weight of the early window; open marker, dashed
     "early": ("early window", "#f47230", "s"),
+    "early_p": ("early window, 75 %", "#f47230", "s"),                    # the same family with another length; open marker, dashed
     "middle": ("middle window", "#00b894", "D"),
     "late": ("late window", "#f2a600", "^"),
     "interval": ("published interval", "#ee7fac", "P"),
@@ -107,12 +108,12 @@ def panel_step_shift(a, r, title, ylabel="|\u0394\u03c3| \u221aG (\u00d710\u207b
 
 
 def signals():
-    """Guidance gain D of IB-CFG, its switch-on step, and how far guidance moves the image at every step."""
+    """Guidance gain D of IB-CFG, its switch-on step, and the PickScore lost by a late start."""
     r = load("replay.json")
     fig, ax = plt.subplots(1, 3, figsize=(WIDTH, 1.95), constrained_layout=True)
     panel_gain(ax[0], r, "(a) guidance gain D")
     panel_onset(ax[1], r, "(b) switch-on step of IB-CFG")
-    panel_step_shift(ax[2], r, "(c) shift caused by guidance")
+    panel_late_start(ax[2], "(c) loss by switch-on step")
     save(fig, "signals")
 
 
@@ -146,7 +147,7 @@ def cosine():
 def gamma():
     """PickScore and CLIP score against the guidance weight; the chosen weight of every family is ringed."""
     r = load("selection.json")
-    source = {f: "ib_gamma" if f == "ib" else f for f in FAMILY if f not in ("ib_cheap", "stop", "cfg_strong")}      # the IB sweep has its own entry
+    source = {f: "ib_gamma" if f == "ib" else f for f in FAMILY if f not in ("ib_cheap", "stop", "cfg_strong", "early_p")}      # the IB sweep has its own entry
     fams = [f for f in source if source[f] in r]
     fig, ax = plt.subplots(1, 2, figsize=(WIDTH, 2.5), constrained_layout=True)
     for f in fams:
@@ -204,7 +205,7 @@ def budgets(n=500):
              if (paths.RESULTS / s["id"] / "metrics.json").exists() and s.get("scheduler", "ddim") == "ddim" and s["family"] != "none"]
     runs = {(s["family"], s["budget"]): Run(s, n) for s in specs}
     levels = sorted({b for f, b in runs if f == "cfg"})
-    shown = [f for f in ("cfg_strong", "early", "stop", "ib_cheap", "interval", "middle", "late") if sum((f, b) in runs for b in levels) > 1]
+    shown = [f for f in ("cfg_strong", "early_p", "early", "interval", "middle", "late") if sum((f, b) in runs for b in levels) > 1]
     fig, ax = plt.subplots(1, 3, figsize=(WIDTH, 2.3), constrained_layout=True)
     for a, (key, title) in zip(ax, (("pick", "(a) \u0394 PickScore"), ("hps", "(b) \u0394 HPSv2.1"), ("kid", "(c) \u0394 KID, axis inverted"))):
         a.axhline(0, color=FAMILY["cfg"][1], lw=1.5, zorder=1, label="constant CFG")
@@ -212,7 +213,7 @@ def budgets(n=500):
             label, colour, marker = FAMILY[f]
             at = [(m + 0.09 * (k - (len(shown) - 1) / 2), runs[f, b].versus(runs["cfg", b])[key]) for m, b in enumerate(levels) if (f, b) in runs]
             x, (y, lo, hi) = [p[0] for p in at], np.array([p[1] for p in at]).T
-            open_marker = f == "cfg_strong"                               # constant CFG as well, only with another weight
+            open_marker = f in ("cfg_strong", "early_p")                  # variants of a policy with the same colour: another weight, another length
             a.errorbar(x, y, [y - lo, hi - y], color=colour, marker=marker, ms=0.85 * marker_size(marker), mfc="white" if open_marker else colour,
                        mec=colour if open_marker else "white", mew=1.1 if open_marker else 0.7, ls="--" if open_marker else "-", lw=1.1, elinewidth=0.9, label=label)
         a.set(title=title, xlabel="U-Net evaluations per image")
@@ -251,12 +252,12 @@ def family_legend(fig, r):
 
 
 def shift(part="val"):
-    """Scores of all runs against their mean guidance weight and against their guidance shift (scripts/guidance_shift.py)."""
+    """Scores of all runs against their mean guidance weight and their guidance shift (scripts/guidance_shift.py), and the shift per step."""
     r = load("guidance_shift.json")[part]
-    fig, ax = plt.subplots(1, 3, figsize=(WIDTH, 2.25), constrained_layout=True)
-    cloud(ax[0], r, "mean_weight", "pick", "(a) mean weight", "mean of γ − 1 over the steps", "PickScore")
-    cloud(ax[1], r, "shift", "pick", "(b) guidance shift", "guidance shift S", "PickScore")
-    cloud(ax[2], r, "shift", "hps", "(c) guidance shift", "guidance shift S", "HPSv2.1")
+    fig, ax = plt.subplots(1, 3, figsize=(WIDTH, 2.1), constrained_layout=True)
+    cloud(ax[0], r, "mean_weight", "pick", "(a) by mean weight", "mean of γ − 1 over the steps", "PickScore")
+    cloud(ax[1], r, "shift", "pick", "(b) by guidance shift", "guidance shift S", "PickScore")
+    panel_step_shift(ax[2], load("replay.json"), "(c) shift per step")
     family_legend(fig, r)
     save(fig, "shift" if part == "val" else f"shift_{part}")
 
@@ -276,14 +277,13 @@ def slide_shift():
 # ----------------------------------------------------------------------------------------------
 # The price of a late switch-on, for the prompts chosen by IB-CFG and for random prompts
 # ----------------------------------------------------------------------------------------------
-def adaptivity(part=None):
+def panel_late_start(a, title="", short=True):
     """PickScore lost against constant CFG by switch-on step: prompts chosen by the rule, and the same steps for random prompts."""
     r = load("adaptivity.json")
-    part = part or next((k for k in ("test-7", "val-7-14", *r) if k in r), None)
-    v = r[part]
-    fig, a = plt.subplots(figsize=(3.3, 2.3), constrained_layout=True)
+    v = r[next(k for k in ("test-7", "val-7-14", *r) if k in r)]          # test prompts once they exist
     a.axhline(0, color=AXIS, lw=0.8)
-    for kind, label, colour, off, filled in (("rule", "IB-CFG", FAMILY["ib"][1], -0.1, True), ("shuffled", "same steps, random prompts", SOFT, 0.1, False)):
+    for kind, label, colour, off, filled in (("rule", "IB-CFG", FAMILY["ib"][1], -0.1, True),
+                                             ("shuffled", "shuffled" if short else "same steps, random prompts", SOFT, 0.1, False)):
         bins = [(m, b) for m, b in enumerate(v.get(kind, [])) if "pick" in b]
         if not bins:
             continue
@@ -292,9 +292,16 @@ def adaptivity(part=None):
         a.errorbar(x, y, [y - lo, hi - y], color=colour, marker="v" if filled else "o", mfc=colour if filled else "white", mec=colour if not filled else "white",
                    mew=0.8 if filled else 1.3, lw=1.2, elinewidth=1.2, label=label)
     ranges = [(b["from"], b["to"]) for b in v["rule"]]
-    a.set_xticks(range(len(ranges)), ["0" if hi == 0 else f"{lo}\u2013{hi}" if hi < 25 else f"{lo}+ or never" for lo, hi in ranges])
-    a.set(xlabel="step at which guidance is switched on (of 25)", ylabel="\u0394 PickScore vs constant CFG")
+    a.set_xticks(range(len(ranges)), ["0" if hi == 0 else f"{lo}\u2013{hi}" if hi < 25 else f"{lo}+" if short else f"{lo}+ or never" for lo, hi in ranges])
+    a.set(title=title, xlabel="switch-on step" if short else "step at which guidance is switched on (of 25)",
+          ylabel="\u0394 PickScore" if short else "\u0394 PickScore vs constant CFG")
     a.legend(loc="lower left")
+
+
+def adaptivity():
+    """The same panel as a figure of its own, for the slides."""
+    fig, a = plt.subplots(figsize=(3.3, 2.3), constrained_layout=True)
+    panel_late_start(a, short=False)
     save(fig, "adaptivity")
 
 
@@ -367,6 +374,47 @@ def schedules(budget=50, families=("cfg", "early", "middle", "late", "interval",
 
 
 # ----------------------------------------------------------------------------------------------
+# What dropping guidance at the end saves, with the number of steps and the weight left as they are
+# ----------------------------------------------------------------------------------------------
+def saving(n=500):
+    """One row per share of guided steps: the evaluations of the 25 steps (left), and the PickScore lost against guiding all of them (right)."""
+    specs = [s for s in load_block(paths.CONFIGS / "test_main.yaml") if s["family"] == "cfg" and s["budget"] == 50] + load_block(paths.CONFIGS / "test_saving.yaml")[::-1]
+    specs = [s for s in specs if (paths.RESULTS / s["id"] / "metrics.json").exists()]
+    if len(specs) < 2:
+        return
+    runs = [Run(s, n) for s in specs]
+    full, with_prompt, guide = runs[0], "#bcd7f7", "#1f5fae"              # the same two blues as in the figure of the budgets
+    left = 0                                                              # lowest end of an interval
+    fig, (a, b) = plt.subplots(1, 2, figsize=(WIDTH, 0.36 * len(runs) + 0.62), constrained_layout=True, width_ratios=(3.1, 1), sharey=True)
+    for row, r in enumerate(runs):
+        with np.load(paths.RESULTS / r.id / "gen.npz") as g:
+            guided = g["weights"][0] != 1                                 # the same steps for every image
+        N, y = len(guided), -row
+        for i, on in enumerate(guided):
+            a.add_patch(plt.Rectangle(((i + 0.1) / N, y - 0.36), 0.8 / N, 0.32, fc=with_prompt, lw=0))
+            if on:
+                a.add_patch(plt.Rectangle(((i + 0.1) / N, y + 0.02), 0.8 / N, 0.32, fc=guide, lw=0))
+        a.text(-0.015, y, "all steps guided" if guided.all() else f"first {guided.sum()} of {N} steps", ha="right", va="center", fontsize=7.5)
+        less = 100 * (1 - r.nfe / full.nfe)
+        a.text(1.015, y + 0.17, f"{r.nfe:.0f} evaluations", ha="left", va="center", fontsize=7.5)
+        if less:
+            a.text(1.015, y - 0.2, f"{less:.0f} % less", ha="left", va="center", fontsize=7, color=SOFT)
+        if r is not full:
+            d, lo, hi = r.versus(full)["pick"]
+            b.errorbar(d, y, xerr=[[d - lo], [hi - d]], color=FAMILY["early"][1], marker="s", mec="white", mew=0.7, elinewidth=1.2)
+            b.annotate(f"{d:+.2f}".replace("-", "\u2212"), (lo, y), (-4, 0), textcoords="offset points", ha="right", va="center", fontsize=7)
+            left = min(left, lo)
+    b.axvline(0, color=FAMILY["cfg"][1], lw=1.5, zorder=1)                # guiding every step
+    a.set(xlim=(0, 1), ylim=(-len(runs) + 0.5, 0.6))
+    a.set_axis_off()
+    b.set(title="\u0394 PickScore", yticks=[])
+    b.grid(axis="y", visible=False)
+    b.spines["left"].set_visible(False)
+    b.set_xlim(1.6 * left, -0.12 * left)                                  # room for the numbers on the left of the intervals
+    save(fig, "saving")
+
+
+# ----------------------------------------------------------------------------------------------
 # Example images, copied from the runs by scripts/export_images.py
 # ----------------------------------------------------------------------------------------------
 def examples(prompts=(210, 216), families=("cfg", "early", "middle", "late", "interval", "ib_late"), budget=50, name="examples"):
@@ -406,10 +454,10 @@ def late_examples():
         examples(tuple(json.load(open(listed)))[:3], ("none", "ib_late", "cfg", "early"), name="late_examples")
 
 
-FIGURES = {"signals": (signals, ["replay.json"]), "cosine": (cosine, ["replay.json"]), "gamma": (gamma, ["selection.json"]),
-           "shift": (shift, ["guidance_shift.json"]), "adaptivity": (adaptivity, ["adaptivity.json"]),
+FIGURES = {"signals": (signals, ["replay.json", "adaptivity.json"]), "cosine": (cosine, ["replay.json"]), "gamma": (gamma, ["selection.json"]),
+           "shift": (shift, ["guidance_shift.json", "replay.json"]), "adaptivity": (adaptivity, ["adaptivity.json"]),
            "schedules": (schedules, ["test_main.yaml"]), "frontier": (frontier, ["test_main.yaml"]), "budgets": (budgets, ["test_main.yaml"]),
-           "tradeoff": (tradeoff, ["test_tradeoff.yaml"]), "examples": (examples, ["test_main.yaml"]), "examples_all": (examples_all, ["test_main.yaml"]),
+           "tradeoff": (tradeoff, ["test_tradeoff.yaml"]), "saving": (saving, ["test_saving.yaml"]), "examples": (examples, ["test_main.yaml"]), "examples_all": (examples_all, ["test_main.yaml"]),
            "late_examples": (late_examples, ["test_main.yaml"]), "slide_rule": (slide_rule, ["replay.json"]),
            "slide_shift": (slide_shift, ["guidance_shift.json"])}        # name -> (function, inputs)
 
