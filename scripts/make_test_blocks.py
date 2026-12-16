@@ -18,7 +18,7 @@ Output
     configs/test_tradeoff.yaml  other guidance weights at B = 50: the trade-off between realism and preference
     configs/test_dpm.yaml       every policy at B = 20 with DPM-Solver++(2M)
     configs/test_schedules.yaml linear and cosine weight schedules at B = 50
-    configs/test_small.yaml     constant CFG and the early window at B = 12, with both samplers
+    configs/test_small.yaml     constant CFG and the early windows at B = 12, with both samplers
     configs/test_saving.yaml    25 steps with the usual weight, guidance only in the first 25, 50 or 75 % of the steps: what is saved
     configs/test_diversity.yaml three more seeds for the first 100 test prompts at B = 50
     configs/timing.yaml         policies to time on an idle GPU (scripts/benchmark.py)
@@ -192,10 +192,11 @@ if __name__ == "__main__":
           {"split": "test", "n": 500, "scheduler": "ddim"},
           [run(f, 50, 25, {"policy": f, "gamma": setting["cfg"]["gamma"]}) for f in ("linear", "cosine")])
     if "cfg_b12" in setting:
-        pair = [at("cfg", 12), at("early", 12)]                           # and constant CFG with as many steps as the window, for the decomposition
-        longer = run("cfg", 2 * pair[1]["steps"], pair[1]["steps"], setting["cfg_b12"])
+        tiny = [f for f in families(12) if f in ("cfg", "early", "early_p")]
+        rows = [at(f, 12) for f in tiny]                                  # and constant CFG with as many steps as the windows, for the decomposition
+        rows += [run("cfg", 2 * N, N, setting["cfg_b12"]) for N in sorted({r["steps"] for r in rows if r["family"] != "cfg"})]
         write("test_small.yaml", ["A very small budget of 12 U-Net evaluations per image, where additional steps are worth most. DDIM and DPM-Solver++(2M)."],
-              {"split": "test", "n": 500, "scheduler": "ddim"}, [*pair, longer, at("cfg", 12, scheduler="dpm"), at("early", 12, scheduler="dpm")])
+              {"split": "test", "n": 500, "scheduler": "ddim"}, rows + [at(f, 12, scheduler="dpm") for f in tiny])
     usual = setting["cfg"]["gamma"]
     shares = [{"policy": "window", "pos": "early", "gamma": usual, "p": p} for p in (0.25, 0.5, 0.75)]
     write("test_saving.yaml", ["What a user saves by dropping guidance at the end and changing nothing else: 25 steps with the weight of constant CFG."],

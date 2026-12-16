@@ -208,7 +208,8 @@ def decomposition(specs, families=("early", "middle", "late"), n=500):
     specs = [s for s in specs if available(s)]
     constant = {s["steps"]: Run(s, n) for s in specs if s["family"] == "cfg"}
     rows, macros = [], {}
-    groups = [(12, families, ""), (20, families, ""), (20, ("early_p",), "p"), (38, families, ""), (50, families, "")]         # early_p: the tuned window, alone
+    tuned = ("early_p",)                                                  # the early window of tuned length, alone (another number of steps)
+    groups = [(12, families, ""), (12, tuned, "p"), (20, families, ""), (20, tuned, "p"), (38, families, ""), (50, families, "")]
     for b, group, suffix in groups:
         window = {"early" if s["family"] == "early_p" else s["family"]: Run(s, n) for s in specs if s["budget"] == b and s["family"] in group}
         ref = next((r for r in constant.values() if r.spec["budget"] == b), None)

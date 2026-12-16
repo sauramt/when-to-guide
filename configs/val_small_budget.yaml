@@ -10,3 +10,7 @@ runs:
   - {id: val_N6_cfg_g5,           steps: 6, policy: {policy: cfg, gamma: 5}}
   - {id: val_N8_early_g14,        steps: 8, policy: {policy: window, pos: early, gamma: 14, p: 0.5}}
   - {id: val_N7_early_p0.75_g11,  steps: 7, policy: {policy: window, pos: early, gamma: 11, p: 0.75}}
+  # Constant CFG chose 11, the largest weight of its grid, so a larger one is tested as well (as for the late windows at 50 evaluations).
+  - {id: val_N6_cfg_g14,          steps: 6, policy: {policy: cfg, gamma: 14}}
+  # At 20 evaluations the early window had chosen the longest of the lengths 0.2, 0.3 and 0.5 (configs/val_low_budget.yaml), so 0.75 is tested too.
+  - {id: val_N11_early_p0.75_g11, steps: 11, policy: {policy: window, pos: early, gamma: 11, p: 0.75}}
