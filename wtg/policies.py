@@ -110,6 +110,18 @@ def timestep_window(gamma, t_on, t_off):
 # ----------------------------------------------------------------------------------------------
 # Adaptive policies
 # ----------------------------------------------------------------------------------------------
+def affordable_steps(cost, budget):
+    """Number of steps of an adaptive policy for a budget of U-Net evaluations per image: the N whose expected cost is closest to it.
+
+    cost maps numbers of steps to the mean cost measured with them, e.g. {10: 18.6, 12: 22.1, 29: 48.2}. Between two of them the
+    cost is interpolated; outside, the cost per step of the nearest one is used.
+    """
+    n, c = (np.array(v, dtype=float) for v in zip(*sorted((int(k), v) for k, v in cost.items())))
+    n, c = np.r_[0, n, 4 * n[-1]], np.r_[0, c, 4 * c[-1]]
+    steps = np.arange(1, budget + 1)                                      # a step costs at least one evaluation
+    return int(steps[np.argmin(np.abs(np.interp(steps, n, c) - budget))])
+
+
 def noise_levels(timesteps):
     """sigma_t = sqrt((1 - abar_t) / abar_t) of SD 1.5 at every sampling step and after the last one (DDIM ends at t = 0)."""
     beta = np.linspace(0.00085 ** 0.5, 0.012 ** 0.5, 1000) ** 2           # the "scaled linear" schedule of SD 1.5 and SDXL

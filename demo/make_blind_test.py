@@ -3,12 +3,13 @@ make_blind_test.py: a web page on which people compare two policies without know
 
 All scores of this project are automatic. This page asks people directly: which of two images is better for this text?
 Every pair shows the same prompt and the same initial noise, once with constant CFG and once with another policy at the
-same number of U-Net evaluations.
+same number of U-Net evaluations. Most pairs belong to the early window at 20 evaluations, where the two preference models
+of this project disagree (PickScore sees no difference, HPSv2.1 a clear gain).
 
 Design
-    pairs     POOL prompts per comparison, drawn at random from the first PROMPTS test prompts and not chosen by looking at the
-              quality of the images. Every person sees SHOWN of them per comparison, in random order and with random sides. The
-              page never names a policy. A prompt whose images should not be shown to volunteers is listed in UNSUITABLE.
+    pairs     The prompts of every comparison are drawn at random from the first PROMPTS test prompts and not chosen by looking at
+              the quality of the images. Every person sees a part of them, in random order and with random sides. The page
+              never names a policy. A prompt whose images should not be shown to volunteers is listed in UNSUITABLE.
     checks    CHECKS pairs have an obvious answer (one image belongs to another prompt); they show who clicked at random.
     votes     At the end the page shows a code of about 80 characters that contains all votes. People copy it into a chat
               message, so the page needs no server and works on a phone. It records the votes and the median time per pair, and
@@ -17,8 +18,9 @@ Design
 
 Usage
     python demo/make_blind_test.py              writes demo/blind_test.html, one file with all images inside
-    python demo/make_blind_test.py --files DIR  writes DIR/index.html and the images as separate files, for web hosting
-Both write the list of pairs, which is needed to read the codes, to results/blind_test.json.
+    python demo/make_blind_test.py --files DIR  writes DIR/index.html and one image file per pair, for web hosting
+Both write the list of pairs, which is needed to read the codes, to results/blind_test.json. The two images of a pair are one
+JPEG, side by side (constant CFG on the left); the page shows its halves as A and B.
 """
 
 import argparse
@@ -37,12 +39,12 @@ sys.path.insert(0, str(ROOT))
 from wtg import data, paths                                      # noqa: E402
 from wtg.data import load_block                                  # noqa: E402
 
-# Policies compared with constant CFG at 50 evaluations per image: half of the steps at the beginning, half at the end, and IB-CFG.
-COMPARISONS = ((50, "early"), (50, "late"), (50, "ib_late"))
-POOL, SHOWN, CHECKS = 40, 16, 3                                           # prompts per comparison, of which one person sees SHOWN; checks
+# (budget, policy compared with constant CFG at this budget, prompts, pairs that one person sees)
+COMPARISONS = ((20, "early", 60, 24), (50, "early", 30, 12), (50, "late", 30, 12))
+CHECKS = 3                                                                # pairs with an obvious answer; everybody sees all of them
 SIZE, QUALITY, SEED = 448, 86, 8                                          # pixels and JPEG quality; seed of the choice of prompts
 PROMPTS = 500                                                             # draw from these only, so that the page does not change when more images exist
-UNSUITABLE = ()                                                           # prompt numbers j that are skipped
+UNSUITABLE = (324, 660)                                                   # prompts replaced by the next random ones: 324 looks like an accident, 660 names a real person
 
 PAGE = """<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
@@ -60,7 +62,7 @@ PAGE = """<!doctype html>
   .both { display: flex; flex-wrap: wrap; gap: 12px; } progress { display: block; width: 100%; height: 6px; accent-color: var(--go); }
   #prompt { font-size: 19px; font-weight: 600; line-height: 1.3; margin: 10px 0; min-height: 50px; }
   .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; } .row { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; margin-top: 10px; }
-  .pair button { position: relative; padding: 0; border: 0; min-height: 0; } .pair img { display: block; width: 100%; aspect-ratio: 1; border-radius: 6px; background: #eee; }
+  .pair button { position: relative; padding: 0; border: 0; min-height: 0; } .pair img { display: block; width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: 6px; background: #eee; }
   .pair span { position: absolute; left: 8px; top: 8px; background: #191919; color: #fff; border-radius: 5px; padding: 0 9px; font-weight: 600; }
   #code { width: 100%; font: 15px/1.4 ui-monospace, Consolas, monospace; padding: 10px; border: 1px solid var(--line); border-radius: 8px; background: #fff; color: inherit; resize: none; }
   @media (max-width: 620px) and (orientation: portrait) { .pair { grid-template-columns: 1fr; gap: 8px; justify-items: center; } .pair img { width: auto; height: 33vh; } }
@@ -86,12 +88,12 @@ PAGE = """<!doctype html>
   <p class="both"><button class="go" id="copy">Copy the code</button><button id="again">Start again for another person</button></p>
 </main>
 <script>
-const PAIRS = __PAIRS__, SHOWN = __SHOWN__, VERSION = __VERSION__;       // pair: [prompt, group, image of constant CFG, image of the other policy]
+const PAIRS = __PAIRS__, SHOWN = __SHOWN__, VERSION = __VERSION__;       // pair: [prompt, group, image]: left half constant CFG, right half the other policy; pairs to show per group
 const $ = id => document.getElementById(id), KEY = "blind-" + VERSION;
 const shuffle = a => { for (let i = a.length - 1; i > 0; i--) { const k = Math.floor(Math.random() * (i + 1)); [a[i], a[k]] = [a[k], a[i]]; } return a; };
 const fresh = () => {                                                     // a new person: random pairs of every group, random order and sides
   const groups = {}; PAIRS.forEach((p, i) => (groups[p[1]] = groups[p[1]] || []).push(i));
-  const order = shuffle(Object.values(groups).flatMap(g => shuffle(g).slice(0, SHOWN)));
+  const order = shuffle(Object.entries(groups).flatMap(([k, g]) => shuffle(g).slice(0, SHOWN[k])));
   return {order, swap: order.map(() => Math.random() < 0.5), votes: [], times: [], id: [0, 0, 0].map(() => Math.floor(Math.random() * 256)), stopped: false, started: false};
 };
 let s, since = 0;
@@ -111,9 +113,10 @@ function show() {
   $("intro").hidden = s.started; $("vote").hidden = !s.started || end; $("done").hidden = !s.started || !end;
   $("total").textContent = s.order.length; $("bar").value = i / s.order.length; $("back").disabled = !i;
   if (end) { $("count").textContent = i; $("code").value = code(); $("copy").textContent = "Copy the code"; return; }
-  const at = k => { const p = PAIRS[s.order[k]]; return {text: p[0], a: s.swap[k] ? p[3] : p[2], b: s.swap[k] ? p[2] : p[3]}; };
-  const p = at(i); $("prompt").textContent = p.text; $("a").src = p.a; $("b").src = p.b;
-  if (i + 1 < s.order.length) { new Image().src = at(i + 1).a; new Image().src = at(i + 1).b; }            // load the next pair in advance
+  const p = PAIRS[s.order[i]], half = ["0 0", "100% 0"];                    // which half of the picture stands on which side
+  $("prompt").textContent = p[0]; $("a").src = $("b").src = p[2];
+  $("a").style.objectPosition = half[+s.swap[i]]; $("b").style.objectPosition = half[1 - s.swap[i]];
+  if (i + 1 < s.order.length) new Image().src = PAIRS[s.order[i + 1]][2];  // load the next pair in advance
   since = performance.now();
 }
 function vote(side) {                                                     // side: -1 = A, 0 = no difference, 1 = B
@@ -137,10 +140,13 @@ show();
 """
 
 
-def small(path):
-    """An image of a run as JPEG bytes, reduced in size."""
+def side_by_side(left, right):
+    """Two images as one JPEG, reduced in size. SIZE is a multiple of 16, so no JPEG block contains pixels of both images."""
+    picture = Image.new("RGB", (2 * SIZE, SIZE))
+    for k, path in enumerate((left, right)):
+        picture.paste(Image.open(path).convert("RGB").resize((SIZE, SIZE), Image.LANCZOS), (k * SIZE, 0))
     buffer = io.BytesIO()
-    Image.open(path).convert("RGB").resize((SIZE, SIZE), Image.LANCZOS).save(buffer, "JPEG", quality=QUALITY)
+    picture.save(buffer, "JPEG", quality=QUALITY)
     return buffer.getvalue()
 
 
@@ -149,12 +155,14 @@ def choose_pairs():
     runs = {(r["budget"], r["family"]): r["id"] for r in load_block(paths.CONFIGS / "test_main.yaml")}
     text = {r["j"]: r["prompt"] for r in data.load("test", PROMPTS)}
     image = lambda budget, family, j: paths.RUNS / runs[budget, family] / f"{j:05d}_s0.png"
-    ready = sorted(j for j in text if all(image(b, f, j).exists() for b, g in COMPARISONS for f in ("cfg", g)))
-    need = POOL * len(COMPARISONS) + 2 * CHECKS
+    ready = sorted(j for j in text if all(image(b, f, j).exists() for b, g, *_ in COMPARISONS for f in ("cfg", g)))
+    need = sum(pool for *_, pool, _ in COMPARISONS) + 2 * CHECKS
     assert len(ready) >= need + len(UNSUITABLE), f"only {len(ready)} prompts have all images, {need} are needed"
-    drawn = iter([j for j in np.random.default_rng(SEED).permutation(ready).tolist() if j not in UNSUITABLE])   # every prompt is used once
+    order = np.random.default_rng(SEED).permutation(ready).tolist()       # every prompt is used once
+    spare = (j for j in order[need:] if j not in UNSUITABLE)
+    drawn = iter([next(spare) if j in UNSUITABLE else j for j in order[:need]])                            # all other prompts keep their place
     pairs = [({"budget": b, "family": f, "j": j}, text[j], image(b, "cfg", j), image(b, f, j))
-             for b, f in COMPARISONS for j in (next(drawn) for _ in range(POOL))]
+             for b, f, pool, _ in COMPARISONS for j in (next(drawn) for _ in range(pool))]
     for _ in range(CHECKS):                                               # check: the second image belongs to another prompt
         j, wrong = next(drawn), next(drawn)
         pairs.append(({"budget": 50, "family": "check", "j": j, "wrong": wrong}, text[j], image(50, "cfg", j), image(50, "cfg", wrong)))
@@ -171,18 +179,21 @@ if __name__ == "__main__":
     if a.files:
         a.files.mkdir(parents=True, exist_ok=True)
 
-    def source(k, side, path):
-        """What the page loads: the image itself, or the neutral name of its file."""
+    def source(k, left, right):
+        """What the page loads for a pair: the picture itself, or the name of its file."""
+        picture = side_by_side(left, right)
         if not a.files:
-            return "data:image/jpeg;base64," + base64.b64encode(small(path)).decode()
-        (a.files / f"{k:03d}{side}.jpg").write_bytes(small(path))
-        return f"{k:03d}{side}.jpg"
+            return "data:image/jpeg;base64," + base64.b64encode(picture).decode()
+        (a.files / f"{k:03d}.jpg").write_bytes(picture)
+        return f"{k:03d}.jpg"
 
-    group = {f: m for m, f in enumerate(dict.fromkeys(p["family"] for p in listed))}       # groups by number: the page does not name a policy
-    entries = [[prompt, group[entry["family"]], source(k, "x", cfg), source(k, "y", other)] for k, (entry, prompt, cfg, other) in enumerate(pairs)]
-    page = PAGE.replace("__PAIRS__", json.dumps(entries).replace("</", "<\\/")).replace("__SHOWN__", str(SHOWN)).replace("__VERSION__", str(version))
+    key = lambda entry: (entry["budget"], entry["family"])
+    group = {g: m for m, g in enumerate(dict.fromkeys(map(key, listed)))}                  # groups by number: the page does not name a policy
+    shown = [n for *_, n in COMPARISONS] + [CHECKS]
+    entries = [[prompt, group[key(entry)], source(k, cfg, other)] for k, (entry, prompt, cfg, other) in enumerate(pairs)]
+    page = PAGE.replace("__PAIRS__", json.dumps(entries).replace("</", "<\\/")).replace("__SHOWN__", str(shown)).replace("__VERSION__", str(version))
     out = a.files / "index.html" if a.files else ROOT / "demo" / "blind_test.html"
     out.write_text(page, encoding="utf8", newline="\n")
     paths.RESULTS.mkdir(parents=True, exist_ok=True)
-    (paths.RESULTS / "blind_test.json").write_text(json.dumps({"version": version, "shown": SHOWN, "pairs": listed}, indent=1), encoding="utf8", newline="\n")
-    print(f"{out}: {len(pairs)} pairs, {SHOWN} of {POOL} per comparison and {CHECKS} checks for every person, version {version}, {out.stat().st_size / 1e6:.1f} MB")
+    (paths.RESULTS / "blind_test.json").write_text(json.dumps({"version": version, "shown": shown, "pairs": listed}, indent=1), encoding="utf8", newline="\n")
+    print(f"{out}: {len(pairs)} pairs, of which a person sees {sum(shown)}, version {version}, {out.stat().st_size / 1e6:.1f} MB")

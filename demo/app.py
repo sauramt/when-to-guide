@@ -91,7 +91,9 @@ class FakeSD:
 # Generation
 # ----------------------------------------------------------------------------------------------
 def n_steps(spec, budget):
-    """Number of steps a policy can afford with a budget of U-Net evaluations, from its cost per step on validation."""
+    """Number of steps a policy can afford with a budget of U-Net evaluations, from its cost on validation prompts."""
+    if "cost" in spec:
+        return policies.affordable_steps(spec["cost"], budget)
     return int(np.floor(budget / spec["cost_per_step"] + 1e-9))
 
 

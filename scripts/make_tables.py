@@ -78,10 +78,17 @@ class Run:
         self.lpips = self.metrics.get("lpips")
 
     def versus(self, ref):
-        """Paired differences to a reference run: metric -> (difference, low, high)."""
+        """Paired differences to a reference run: metric -> (difference, low, high).
+
+        "share" is not a difference: it is the percentage of viewers who, according to PickScore, choose the image of this run and
+        not that of the reference. PickScore is trained as the logit of such a choice, so the share of one pair is the
+        logistic function of the difference of the two scores.
+        """
         common = np.intersect1d(self.j, ref.j)
         a, b = np.searchsorted(self.j, common), np.searchsorted(ref.j, common)
         out = {k: paired_ci(self.score[k][a], ref.score[k][b]) for k in PER_IMAGE}
+        share = 100 / (1 + np.exp(ref.score["pick"][b] - self.score["pick"][a]))
+        out["share"] = paired_ci(share, np.zeros(len(share)))
         if self.kid is not None and ref.kid is not None and self.n == ref.n:
             d = np.array([self.h[j] - ref.h[j] for j in common])
             half = 1.96 * d.std(ddof=1) / len(d) ** 0.5
@@ -355,6 +362,9 @@ if __name__ == "__main__":
             row = {"table": name, "family": f, "run": r.id, "n": r.n, "steps": r.spec["steps"], "nfe": r.nfe,
                    **{k: float(r.score[k].mean()) for k in PER_IMAGE}, "kid": r.kid, "fid": r.fid, "lpips": r.lpips}
             for k, (x, lo, hi) in d.items():
+                if k == "share":
+                    macros |= {f"{key}-share": f"{x:.0f}", f"{key}-share-ci": f"[{lo:.0f}, {hi:.0f}]"}
+                    continue
                 digits = {"clip": 2, "pick": 3, "hps": 2, "kid": 2, "lpips": 3}[k]
                 macros |= {f"{key}-d{k}": f"{x:+.{digits}f}", f"{key}-d{k}-ci": f"[{lo:+.{digits}f}, {hi:+.{digits}f}]"}
                 row |= {f"d_{k}": x, f"d_{k}_lo": lo, f"d_{k}_hi": hi}

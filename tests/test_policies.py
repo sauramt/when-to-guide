@@ -256,6 +256,16 @@ def test_timesteps_and_budgets_of_the_test_blocks():
     assert [M.fixed_steps(interval, b, "ddim") for b in (20, 38, 50)] == [11, 21, 29]
 
 
+def test_affordable_steps_of_adaptive_policies():
+    """The share of guided steps depends on N: the steps for a budget come from the measured costs, not from one cost per step."""
+    cost = {12: 22.1, 29: 48.2}                                           # 1.84 evaluations per step at N = 12, 1.66 at N = 29
+    assert policies.affordable_steps(cost, 22) == 12 and policies.affordable_steps(cost, 48) == 29
+    assert policies.affordable_steps(cost, 20) == 11                      # below the first one: 11 x 1.84 = 20.3
+    assert policies.affordable_steps(cost, 50) == 30                      # above the last one: 30 x 1.66 = 49.9
+    assert policies.affordable_steps({"12": 22.1, "29": 48.2}, 37) == 22  # between them: 22.1 + 10 x 1.535 = 37.5
+    assert policies.affordable_steps({10: 20.0}, 20) == 10
+
+
 def test_switch_on_statistic():
     """stat="G" decides on |eps(y) - eps(0)|^2 / n instead of the difference of the squared norms."""
     policy = policies.AdaptivePolicy(7.5, log_beta=0, stat="G")           # threshold exp(0) = 1

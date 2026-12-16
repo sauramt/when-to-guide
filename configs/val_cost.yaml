@@ -1,0 +1,14 @@
+# What the adaptive policies cost with few steps. Their rules guide a larger share of the steps when there are fewer of them, so the cost
+# measured with 29 steps cannot be scaled to 12. Only the number of U-Net evaluations of these runs is used, never their scores.
+defaults: {split: val, n: 64, scheduler: ddim}
+runs:
+  - {id: cost_N12_stop,     steps: 12, policy: &stop {policy: ib, gamma: 11, log_beta: null, stop: [shift, 0.1]}}
+  - {id: cost_N12_ib_cheap, steps: 12, policy: &cheap {policy: ib, gamma: 14, log_beta: 10, k: 2, stop: [shift, 0.1]}}
+  - {id: cost_N10_stop,     steps: 10, policy: *stop}
+  - {id: cost_N10_ib_cheap, steps: 10, policy: *cheap}
+  - {id: cost_N22_stop,     steps: 22, policy: *stop}
+  - {id: cost_N22_ib_cheap, steps: 22, policy: *cheap}
+  - {id: cost_dpm_N12_stop,     steps: 12, scheduler: dpm, policy: *stop}
+  - {id: cost_dpm_N12_ib_cheap, steps: 12, scheduler: dpm, policy: *cheap}
+  - {id: cost_dpm_N10_stop,     steps: 10, scheduler: dpm, policy: *stop}
+  - {id: cost_dpm_N10_ib_cheap, steps: 10, scheduler: dpm, policy: *cheap}

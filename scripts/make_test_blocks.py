@@ -8,7 +8,8 @@ Equal budgets of B = 20, 38 and 50 U-Net evaluations per image
     fixed policies     the largest N whose cost N + guided steps is at most B, for example
                            constant CFG          N = 10, 19, 25
                            half of the steps     N = 13, 25, 33
-    adaptive policies  the N whose expected cost, from the cost per step on the validation prompts, is closest to B
+    adaptive policies  the N whose expected cost is closest to B. The cost is measured on validation prompts for several N
+                       (configs/val_cost.yaml), because these policies guide a larger share of the steps when N is small
 
 Output
     configs/test_main.yaml      first 500 test prompts: every policy at the three budgets, references and the control
@@ -22,7 +23,7 @@ Output
     configs/test_diversity.yaml three more seeds for the first 100 test prompts at B = 50
     configs/timing.yaml         policies to time on an idle GPU (scripts/benchmark.py)
     configs/demo.yaml           the example prompts of the demo at B = 20 and 50, for the static gallery
-    configs/selected.yaml       the chosen setting of every family and its cost per step; the demo reads it
+    configs/selected.yaml       the chosen setting of every family and its cost; the demo reads it
 Usage: python scripts/make_test_blocks.py
 """
 
@@ -35,6 +36,7 @@ import yaml
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from wtg import paths, policies                                  # noqa: E402
+from wtg.data import load_block                                  # noqa: E402
 
 BUDGETS = (50, 20, 38)                                                    # in this order: the main table comes first
 EXAMPLES = [1256, 1259, 1269, 1276, 1252, 1265, 1213, 1231, 1286, 1293]   # prompts of the demo, as in demo/app.py
@@ -92,9 +94,13 @@ def fixed_steps(policy, budget, scheduler):
     return max(N for N in range(5, budget + 1) if fixed_cost(policy, N, scheduler) <= budget)
 
 
-def adaptive_steps(chosen, budget):
-    """N for an adaptive policy at a budget, from the cost per step of the same policy on validation prompts."""
-    return int(np.rint(budget / cost_per_step(chosen)))
+def measured_cost(policy, chosen, scheduler="ddim"):
+    """Mean cost of an adaptive policy on validation prompts, {N: U-Net evaluations per image}: the run that was chosen, and
+    the runs of configs/val_cost.yaml with other numbers of steps."""
+    runs = [r for r in load_block(paths.CONFIGS / "val_cost.yaml") if r["policy"] == policy and r["scheduler"] == scheduler]
+    files = [paths.RESULTS / r["id"] / "gen.json" for r in runs] + ([paths.RESULTS / chosen / "gen.json"] if scheduler == "ddim" else [])
+    info = [json.load(open(f)) for f in files if f.exists()]
+    return {i["steps"]: round(i["nfe_mean"], 2) for i in sorted(info, key=lambda i: i["steps"])}
 
 
 def write(name, header, defaults, runs):
@@ -130,8 +136,9 @@ if __name__ == "__main__":
     def at(family, budget, **extra):
         """The policy of a family at a budget."""
         policy, chosen = setting[key(family, budget)], sel[key(family, budget)]["chosen"]
-        steps = (fixed_steps(policy, budget, extra.get("scheduler", "ddim")) if policy["policy"] != "ib"
-                 else adaptive_steps(chosen, budget))
+        sampler = extra.get("scheduler", "ddim")
+        steps = (fixed_steps(policy, budget, sampler) if policy["policy"] != "ib"
+                 else policies.affordable_steps(measured_cost(policy, chosen, sampler), budget))
         return run(family, budget, steps, policy, **extra)
 
     def families(budget):
@@ -207,8 +214,12 @@ if __name__ == "__main__":
     # The chosen settings, for the demo and for readers of the repository.
     table = {f: {"policy": setting[f], "cost_per_step": cost_per_step(sel[f]["chosen"])} for f in (*FIXED, "ib", *ours)}
     table |= {f: {"policy": setting[f], "cost_per_step": cost_per_step(sel[f]["chosen"])} for f in setting if f.endswith("_b20")}
+    for f in table:
+        if setting[f].get("stop"):                                        # the share of guided steps depends on N: several measurements
+            table[f] = {"policy": setting[f], "cost": measured_cost(setting[f], sel[f]["chosen"])}
     table["none"] = {"policy": {"policy": "none"}, "cost_per_step": 1.0}
-    text = "# Settings chosen on the validation prompts (scripts/select_settings.py); cost_per_step = U-Net evaluations per step.\n"
+    text = "# Settings chosen on the validation prompts (scripts/select_settings.py); cost_per_step = U-Net evaluations per step;\n"
+    text += "# cost = U-Net evaluations per image for several numbers of steps, for the policies that stop by themselves.\n"
     text += "".join(f"{f}: {yaml.safe_dump(v, default_flow_style=True, sort_keys=False, width=10_000).strip()}\n" for f, v in table.items())
     (paths.CONFIGS / "selected.yaml").write_text(text, encoding="utf8", newline="\n")
     print(text)

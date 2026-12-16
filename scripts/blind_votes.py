@@ -1,5 +1,5 @@
 """
-blind_votes.py: read the codes of the blind comparison (demo/make_blind_test.py), count the votes and compare them with PickScore.
+blind_votes.py: read the codes of the blind comparison (demo/make_blind_test.py), count the votes and compare them with the scores.
 
 Input  : text files that contain the codes, for example the chat messages pasted one after the other (other text is ignored),
          and results/blind_test.json, the list of pairs of the page
@@ -12,7 +12,9 @@ Rules, fixed before the first vote
     - Main number per comparison: share of votes for the other policy minus share for constant CFG; "no difference" counts as 0.
       Its 95 % interval comes from a bootstrap that draws people and prompts anew, because neither the votes of one person nor
       the votes on one prompt are independent.
-    - PickScore agreement: share of the votes for one of the images that went to the image with the higher PickScore (chance: 50 %).
+    - Against the two preference models, PickScore and HPSv2.1: the share of votes for the other policy among the votes for one of
+      the images, next to the share that each model expects for the same pairs; and how many of these votes went to the image
+      with the higher score (chance: 50 %).
 """
 
 import json
@@ -77,16 +79,21 @@ if __name__ == "__main__":
         if not rows:
             continue
         who, j, x = (np.array(c) for c in zip(*rows))
-        cfg, other = score(runs[budget, "cfg"]), score(runs[budget, family])
         decided = x != 0
-        agree = np.array([np.sign(other[k] - cfg[k]) == v for k, v in zip(j[decided].tolist(), x[decided])], dtype=float)
         lo, hi = interval(x, who, j)
         r = {"votes": len(x), "prompts": len(set(j.tolist())), "other": float((x == 1).mean()), "same": float((x == 0).mean()),
              "cfg": float((x == -1).mean()), "balance": float(x.mean()), "low": lo, "high": hi, "decided": int(decided.sum())}
-        if len(agree):
-            r |= {"pickscore_agrees": float(agree.mean()), "pickscore_interval": interval(agree, who[decided], j[decided])}
+        if decided.any():
+            r |= {"share": float((x[decided] == 1).mean()), "share_interval": interval((x[decided] == 1).astype(float), who[decided], j[decided])}
+            for k in ("pick", "hps"):                                     # both scores are logits of a choice between two images
+                cfg, other = score(runs[budget, "cfg"], k), score(runs[budget, family], k)
+                d = np.array([other[n] - cfg[n] for n in j[decided].tolist()])
+                right = (np.sign(d) == x[decided]).astype(float)
+                r |= {f"{k}_expects": float((1 / (1 + np.exp(-d))).mean()), f"{k}_agrees": float(right.mean()),
+                      f"{k}_agrees_interval": interval(right, who[decided], j[decided])}
         out["comparisons"][f"{family}:{budget}"] = r
         print(f"{family:8s} against constant CFG at {budget} evaluations, {r['votes']} votes on {r['prompts']} prompts: better {r['other']:.0%}, "
               f"no difference {r['same']:.0%}, worse {r['cfg']:.0%}; better minus worse {r['balance']:+.2f} [{lo:+.2f}, {hi:+.2f}]"
-              + (f"; PickScore agrees with {r['pickscore_agrees']:.0%} of {r['decided']} decided votes" if len(agree) else ""))
+              + (f"; of {r['decided']} decided votes {r['share']:.0%} for the other policy (PickScore expects {r['pick_expects']:.0%}, HPSv2.1 {r['hps_expects']:.0%}); "
+                 f"same choice as PickScore {r['pick_agrees']:.0%}, HPSv2.1 {r['hps_agrees']:.0%}" if decided.any() else ""))
     json.dump(out, open(paths.RESULTS / "blind_votes.json", "w"), indent=1)

@@ -165,7 +165,7 @@ All policies run in the same sampling loop. The batch of a step holds all condit
 \subsection{Where guidance matters (RQ1)}
 \label{sec:rq1}
 
-\todo{results of the test runs: Table main, then the decomposition}
+\textbf{Equal computation.} With 50 evaluations per image, no window beats constant CFG (Table~\ref{tab:main}). A half window loses more PickScore the later it lies: $\num{main-early-dpick}$ for the early, $\num{main-middle-dpick}$ for the middle and $\num{main-late-dpick}$ for the late window. PickScore is trained as the logit of a choice between two images; these differences mean that it expects \num{main-early-share}\,\%, \num{main-middle-share}\,\% and \num{main-late-share}\,\% of viewers to choose the image of the window over that of constant CFG. The published interval, which leaves out the first steps, lies between the early and the middle window ($\num{main-interval-dpick}$). HPSv2.1 gives the same order but sees no difference between the early window and constant CFG. Figure~\ref{fig:examples} shows the reason: the first steps fix the layout of the image, and a late window can no longer change it. \todo{KID, after the sweep on the test prompts; decomposition}
 
 \testtable{main}{Results with 50 U-Net evaluations per image on \num{main-cfg-n} test prompts. Arrows mark significant differences to constant CFG ($\uparrow$ better, $\downarrow$ worse). KID in units of $10^{-3}$.}
 

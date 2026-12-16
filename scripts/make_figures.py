@@ -180,6 +180,29 @@ def frontier(n=500):
     save(fig, "frontier")
 
 
+def budgets(n=500):
+    """Difference of every policy to constant CFG with the same budget, with 95 % intervals. Up is better in all panels."""
+    specs = [s for b in ("test_small.yaml", "test_main.yaml") if (paths.CONFIGS / b).exists() for s in load_block(paths.CONFIGS / b)
+             if (paths.RESULTS / s["id"] / "metrics.json").exists() and s.get("scheduler", "ddim") == "ddim" and s["family"] != "none"]
+    runs = {(s["family"], s["budget"]): Run(s, n) for s in specs}
+    levels = sorted({b for f, b in runs if f == "cfg"})
+    shown = [f for f in ("early", "stop", "ib_cheap", "interval", "middle", "late") if sum((f, b) in runs for b in levels) > 1]
+    fig, ax = plt.subplots(1, 3, figsize=(WIDTH, 2.3), constrained_layout=True)
+    for a, (key, title) in zip(ax, (("pick", "(a) \u0394 PickScore"), ("hps", "(b) \u0394 HPSv2.1"), ("kid", "(c) \u0394 KID, axis inverted"))):
+        a.axhline(0, color=FAMILY["cfg"][1], lw=1.5, zorder=1, label="constant CFG")
+        for k, f in enumerate(shown):
+            label, colour, marker = FAMILY[f]
+            at = [(m + 0.09 * (k - (len(shown) - 1) / 2), runs[f, b].versus(runs["cfg", b])[key]) for m, b in enumerate(levels) if (f, b) in runs]
+            x, (y, lo, hi) = [p[0] for p in at], np.array([p[1] for p in at]).T
+            a.errorbar(x, y, [y - lo, hi - y], color=colour, marker=marker, ms=0.85 * marker_size(marker), mec="white", mew=0.7, lw=1.1, elinewidth=0.9, label=label)
+        a.set(title=title, xlabel="U-Net evaluations per image")
+        a.set_xticks(range(len(levels)), [str(b) for b in levels])
+        if key == "kid":
+            a.invert_yaxis()
+    fig.legend(*ax[0].get_legend_handles_labels(), loc="outside lower center", ncols=4, columnspacing=1.4, handlelength=1.8)
+    save(fig, "budgets")
+
+
 # ----------------------------------------------------------------------------------------------
 # One quantity that explains the scores of all schedules: the guidance shift
 # ----------------------------------------------------------------------------------------------
@@ -339,7 +362,7 @@ def late_examples():
 
 FIGURES = {"signals": (signals, ["replay.json"]), "cosine": (cosine, ["replay.json"]), "gamma": (gamma, ["selection.json"]),
            "shift": (shift, ["guidance_shift.json"]), "adaptivity": (adaptivity, ["adaptivity.json"]),
-           "schedules": (schedules, ["test_main.yaml"]), "frontier": (frontier, ["test_main.yaml"]),
+           "schedules": (schedules, ["test_main.yaml"]), "frontier": (frontier, ["test_main.yaml"]), "budgets": (budgets, ["test_main.yaml"]),
            "tradeoff": (tradeoff, ["test_tradeoff.yaml"]), "examples": (examples, ["test_main.yaml"]),
            "late_examples": (late_examples, ["test_main.yaml"])}      # name -> (function, inputs)
 
