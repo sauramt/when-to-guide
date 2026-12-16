@@ -6,6 +6,10 @@ demo/blind_test.html
 *.safetensors
 *.ckpt
 *.pt
+# Report: names and student numbers of the authors stay local (the repository is public); LaTeX build files
+report/authors.tex
+report/GenAI_Final_WhenToGuide_Group8.pdf
+report/build/
 # Local configuration of the remote GPU machine
 .gpu.json
 # Python, notebooks, editors, operating systems

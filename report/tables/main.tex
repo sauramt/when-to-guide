@@ -1,0 +1,11 @@
+\begin{tabular}{lrrrrrrrrr}
+\toprule
+Policy & $N$ & $\gamma$ & $C$ & CLIP$\uparrow$ & PickScore$\uparrow$ & HPSv2.1$\uparrow$ & KID$\downarrow$ & FID$\downarrow$ & LPIPS$\uparrow$ \\
+\midrule
+constant CFG & 25 & 7.5 & 50.0 & 26.75 & 21.466 & 25.68 & 3.35 & -- & -- \\
+early window & 33 & 11 & 50.0 & 26.49$^{\downarrow}$ & 21.398$^{\downarrow}$ & 25.73 & 4.75$^{\downarrow}$ & -- & -- \\
+middle window & 33 & 14 & 50.0 & 26.62 & 21.150$^{\downarrow}$ & 25.16$^{\downarrow}$ & 3.50 & -- & -- \\
+late window & 33 & 14 & 50.0 & 26.18$^{\downarrow}$ & 20.758$^{\downarrow}$ & 23.81$^{\downarrow}$ & 6.48$^{\downarrow}$ & -- & -- \\
+published interval & 29 & 11 & 50.0 & 26.72 & 21.242$^{\downarrow}$ & 25.21$^{\downarrow}$ & 3.04 & -- & -- \\
+\bottomrule
+\end{tabular}

@@ -299,7 +299,8 @@ def shift_macros(r):
             m |= {name: f"{p['shift']:.2f}", f"{name}-spread": f"{p['shift_sd']:.2f}"}
             for k, digits in (("pick", 2), ("hps", 1)):
                 m |= {f"{name}-{k}": f"{p[k]:.{digits}f}", f"{name}-{k}-mean": f"{p[f'{k}_mean_curve']:.{digits}f}",
-                      f"{name}-{k}-images": f"{p[f'{k}_image_curve']:.{digits}f}"}
+                      f"{name}-{k}-images": f"{p[f'{k}_image_curve']:.{digits}f}",
+                      f"{name}-{k}-gap": f"{abs(p[k] - p[f'{k}_mean_curve']):.2f}"}           # distance to the curve
     return m
 
 

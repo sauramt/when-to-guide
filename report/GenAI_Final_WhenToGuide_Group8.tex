@@ -1,0 +1,220 @@
+% Final project report of Group 8, in the style of the NeurIPS conference (neurips_2026.sty, unmodified: one column, 10 pt).
+%
+% Build     bash report/build.sh, or upload this folder to Overleaf (compiler: pdfLaTeX)
+% Numbers   \num{key} and the result tables come from tables/*.tex, the figures from figures/*.pdf. scripts/make_tables.py and
+%           scripts/make_figures.py write them from the stored results: do not type or edit numbers here.
+% Authors   authors.tex holds the names and student numbers. It is not in the repository, because the repository is public.
+\documentclass{article}
+\PassOptionsToPackage{numbers,sort&compress}{natbib}
+\usepackage[preprint]{neurips_2026}                          % "preprint" prints the authors and no line numbers
+\makeatletter                                                % footer of page 1: a course report, not a conference paper
+\renewcommand{\@noticestring}{Final project report, Generative AI for Image Synthesis (IIAI30018), National Yang Ming Chiao Tung University, Fall 2026.}
+\makeatother
+
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{CJKutf8}                                         % Chinese names in authors.tex
+\usepackage{amsmath, amssymb}
+\usepackage{booktabs}
+\usepackage{graphicx}
+\usepackage{microtype}
+\usepackage{xcolor}
+\usepackage{enumitem}
+\usepackage[unicode,hidelinks]{hyperref}
+\usepackage{bookmark}
+\setlist{itemsep=1pt, topsep=1pt, leftmargin=1.6em}
+\setlength{\bibsep}{1pt plus 0.5pt}
+\renewcommand{\bibfont}{\small}                              % 9 pt, allowed by the conference style
+\renewcommand{\bibsection}{\section{References}}             % numbered: the course format asks for a section 6
+
+% ---------------------------------------------------------------- notation
+\newcommand{\ey}{\epsilon_\theta(x_t, t, y)}                 % conditional prediction
+\newcommand{\eo}{\epsilon_\theta(x_t, t, \varnothing)}       % unconditional prediction
+\newcommand{\todo}[1]{\textcolor{red}{[#1]}}                 % open item, must be gone before submission
+\newcommand{\testtable}[2]{\IfFileExists{tables/#1.tex}{\begin{table}[t]\centering\footnotesize\setlength{\tabcolsep}{3.5pt}%
+  \caption{#2}\label{tab:#1}\input{tables/#1.tex}\end{table}}{\todo{table #1}}}   % a table that appears once its runs exist
+\input{tables/numbers.tex}                                   % \num{key}: numbers of the experiments
+
+\title{When to Guide: Cutting the Cost of Classifier-Free Guidance in Stable Diffusion}
+\author{Group 8\\ \normalfont National Yang Ming Chiao Tung University}
+\ifdefined\publicversion\else\IfFileExists{authors.tex}{\input{authors}}{}\fi      % names and numbers: only on the computers of the authors
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+\todo{abstract: after the results}
+\end{abstract}
+
+% =====================================================================
+\section{Introduction}
+
+Classifier-free guidance (CFG) \citep{ho2021cfg} is what makes text-to-image diffusion models follow their prompt. At every denoising step the network is evaluated twice, once with the prompt and once with an empty prompt, and the two predictions are extrapolated. The price is a factor of two in computation: an image of Stable Diffusion 1.5 (SD 1.5) \citep{rombach2022ldm} with 25 denoising steps costs 50 evaluations of its U-Net, which account for almost all of the generation time.
+
+Several recent papers show that guidance is not needed at every step, so part of the second evaluations can be skipped without training anything. They disagree, however, on \emph{which} steps need it. Step AG \citep{zhang2025stepag} keeps guidance in the first 30--50\,\% of the steps. Interval guidance \citep{kynkaanniemi2024interval} finds guidance harmful at the beginning and unnecessary at the end, and keeps an interval in the middle. Adaptive Guidance \citep{castillo2025adaptive} starts with guidance and stops it when the two predictions agree. Weight schedules increase the guidance weight towards the end \citep{chang2023muse,gao2023mdt,wang2024cfgschedulers}. Most recently, IB-CFG \citep{gao2026ibcfg} argues from the information-bottleneck principle that guidance should start only after a critical stage and then stay on; it is reported to improve quality, but it evaluates both predictions at every step and therefore saves nothing.
+
+These claims cannot be compared with each other. They come from different models and metrics, and restricted guidance is usually compared with full guidance at the same number of steps. That comparison leaves the practical question open: a policy that skips evaluations could spend them on more steps, and full guidance could reach the same cost by taking fewer steps. We study the question on one model, with one protocol and at \emph{equal computation}:
+\begin{description}[leftmargin=2.8em, style=sameline]
+  \item[RQ1] Where along the trajectory is guidance worth its cost: early, in the middle or late, and does restricting it beat full guidance with fewer steps?
+  \item[RQ2] Does IB-CFG, tested so far only on transformer models, work on SD 1.5, and what decides when it switches guidance on?
+  \item[RQ3] Can IB-CFG be made cheaper than full guidance without losing quality?
+  \item[RQ4] Do the answers hold for other budgets and for another sampler?
+\end{description}
+
+% =====================================================================
+\section{Previous work and contributions}
+
+\textbf{Guidance and weight schedules.} CFG combines the two predictions with a weight $\gamma$ that trades diversity for prompt alignment and fidelity \citep{ho2021cfg}. Muse increases the weight linearly over the sampling steps \citep{chang2023muse} and MDT uses a power-cosine schedule \citep{gao2023mdt}; \citet{wang2024cfgschedulers} compare such schedules on several models, including SD 1.5, and find that increasing ones beat a constant weight. Recent work learns the weight as a function of the noise level \citep{chen2026infocfg} or also of the prompt and the noisy sample \citep{pokle2026adversarial}. All of them keep both evaluations at (almost) every step.
+
+\textbf{Restricting guidance.} \citet{kynkaanniemi2024interval} apply guidance only for noise levels in an interval. On ImageNet models the interval is found by grid search; for SDXL \citep{podell2023sdxl} it is chosen by visual inspection and evaluated only qualitatively. Adaptive Guidance \citep{castillo2025adaptive} stops when the cosine between the two predictions reaches a threshold. With the same number of network evaluations it reproduces the images of a longer guided run more closely than constant CFG with fewer steps; whether its images are also better is not measured. \citet{zhang2025stepag} show that this cosine is not monotone for public models, so the rule stops guidance after one or two steps, and propose to guide a fixed first fraction of the steps (Step AG); they report FID and CLIP scores at equal steps and do not test middle or late windows. \citet{jin2026stagewise} analyse guidance in three stages and compare a constant weight with an interval and other schedules on SD 3.5. They also fix the number of steps, so that the interval is cheaper than constant CFG; which of the two is better for the same computation remains open. IB-CFG \citep{gao2026ibcfg} activates guidance when a statistic of the two predictions crosses a threshold; it was tested on SiT, DiT, SD3 and FLUX.1, always with both evaluations at every step.
+
+\textbf{Faster sampling.} Deterministic samplers such as DDIM \citep{song2021ddim} and DPM-Solver++ \citep{lu2025dpmsolverpp} reduce the number of steps, and guided models can be distilled into a network that needs a single evaluation per step \citep{meng2023distillation}, at the price of training. Skipping unconditional evaluations needs no training and combines with any sampler.
+
+\textbf{Our contributions} are:
+\begin{itemize}
+  \item a comparison of early, middle, late and published guidance intervals with full guidance on SD 1.5 at equal numbers of U-Net evaluations, with scores for preference, prompt alignment and realism and with the guidance weight that suits each policy best;
+  \item the first evaluation, to our knowledge, of IB-CFG on a U-Net latent diffusion model, with an analysis of its switch-on rule: we show where the variance of its statistic comes from and test whether its decision per image carries information;
+  \item a measured quantity, the guidance shift, that explains the scores of these schedules better than their mean weight, and the cases where it fails;
+  \item variants of IB-CFG that skip most of the evaluations it wastes, and their measured savings;
+  \item an interactive demo and the code, which reproduces every number of this report from configuration files.
+\end{itemize}
+
+% =====================================================================
+\section{Technical solution}
+
+\subsection{Guided sampling and its cost}
+
+SD 1.5 denoises a latent $x_t \in \mathbb{R}^n$, $n = 4 \cdot 64 \cdot 64 = 16{,}384$, with a U-Net $\epsilon_\theta(x_t, t, y)$ conditioned on the prompt $y$. With the empty prompt $\varnothing$ and the guidance weight $\gamma_i$ of step $i$, the guided prediction is
+\begin{equation}
+  \tilde\epsilon_i = \epsilon_\theta(x_{t_i}, t_i, \varnothing) + \gamma_i \left[ \epsilon_\theta(x_{t_i}, t_i, y) - \epsilon_\theta(x_{t_i}, t_i, \varnothing) \right].
+  \label{eq:cfg}
+\end{equation}
+For $\gamma_i = 1$ this is the conditional prediction alone, which needs one U-Net evaluation; any other weight needs two. A policy with $N$ steps therefore costs $C = N + (\text{number of steps that evaluate } \varnothing)$ evaluations per image, between $N$ without guidance and $2N$ with constant CFG.
+
+We sample with DDIM \citep{song2021ddim}. With $z = x_t / \sqrt{\bar\alpha_t}$ and the noise level $\sigma_t = \sqrt{(1 - \bar\alpha_t)/\bar\alpha_t}$, one step is $z_{i+1} = z_i + (\sigma_{i+1} - \sigma_i)\,\tilde\epsilon_i$. Relative to the conditional prediction, guidance thus moves the image at step $i$ by
+\begin{equation}
+  \Delta z_i = (\gamma_i - 1)(\sigma_{i+1} - \sigma_i) \left[ \epsilon_\theta(x_{t_i}, t_i, y) - \epsilon_\theta(x_{t_i}, t_i, \varnothing) \right].
+  \label{eq:shift}
+\end{equation}
+How far guidance moves the image in a step thus depends on the distance of the two predictions \emph{and} on how much noise the step removes. With $G_i = \frac{1}{n} \| \epsilon_\theta(x_{t_i}, t_i, y) - \epsilon_\theta(x_{t_i}, t_i, \varnothing) \|^2$ we define the \emph{guidance shift} of an image as the sum of the lengths of these displacements, divided by $\sqrt{n}$:
+\begin{equation}
+  S = \sum_{i} (\gamma_i - 1)\, | \sigma_{i+1} - \sigma_i |\, \sqrt{G_i} .
+  \label{eq:S}
+\end{equation}
+$S$ is measured during sampling without extra evaluations, since $G_i$ is known wherever guidance is on. We use it to explain the results of different schedules (Section~\ref{sec:rq1}) and as a stop rule (Section~\ref{sec:variants}). The common alternative is to compare schedules by their mean weight, as in the area normalisation of \citet{wang2024cfgschedulers}, which counts all steps equally.
+
+\subsection{Policies}
+
+A policy decides at every step whether $\varnothing$ is evaluated and which weight is used (Table~\ref{tab:policies}). The fixed windows guide half of the steps at the beginning, in the centre or at the end of the trajectory. The early window is Step AG with $p = 0.5$. The published interval is the one that \citet{kynkaanniemi2024interval} use for SDXL, $\sigma \in (0.28, 5.42]$; SDXL and SD 1.5 have the same noise schedule, so it carries over directly and corresponds to $72 < t \le 812$.
+
+\begin{table}[t]
+\centering\footnotesize
+\caption{Guidance policies. $C$ is the number of U-Net evaluations per image with $N$ steps; $a$ is the step at which an adaptive policy switches guidance on and $e$ the step at which it stops.}
+\label{tab:policies}
+\begin{tabular}{@{}lll@{}}
+\toprule
+Policy & Guided steps ($\gamma_i = \gamma$, otherwise $\gamma_i = 1$) & $C$ \\
+\midrule
+constant CFG & all & $2N$ \\
+early / middle / late window & first / central / last half & $1.5N$ \\
+published interval & $\sigma_{t_i} \in (0.28, 5.42]$ & $\approx 1.75N$ \\
+IB-CFG \citep{gao2026ibcfg} & from the first step $a$ with $D_a \ge e^{-\log\beta^*}$ & $2N$ \\
+IB-CFG, reduced cost (ours) & as IB-CFG, with probing and a stop & $N + \lceil a/k \rceil + (e - a)$ \\
+shift stop (ours) & from the first step until guidance moves the image little & $N + e$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{IB-CFG in noise-prediction form}
+\label{sec:ibform}
+
+IB-CFG samples with $\gamma = 1$ until the estimated guidance gain, the difference of the mean squared norms of the conditional and the unconditional score, reaches $n / (\beta^* m(t))$, where $m(t)$ is the variance of the noise in $x_t$. The score is $-\epsilon_\theta/\sqrt{m(t)}$ with $m(t) = 1 - \bar\alpha_t$ for SD 1.5, so $m(t)$ cancels and the rule can be written with the noise predictions alone \citep[Alg.~1]{gao2026ibcfg}:
+\begin{equation}
+  D_i = \tfrac{1}{n} \left( \| \ey \|^2 - \| \eo \|^2 \right) \;\ge\; e^{-\log \beta^*} \quad \text{at } t = t_i .
+  \label{eq:D}
+\end{equation}
+The paper averages $D_i$ over a batch or uses a single image; images are generated one by one in practice, so we decide per image.
+
+\textbf{What $D$ measures.} Write $\delta = \ey - \eo$, so that $G = \|\delta\|^2 / n$. For an ideal model $\ey$ is the mean of the noise given $x_t$ and $y$, and $\eo$ is its mean given $x_t$ alone. Averaging over prompts therefore gives $\mathbb{E}[\ey \mid x_t] = \eo$, and
+\begin{equation}
+  D = G + \tfrac{2}{n} \langle \eo, \delta \rangle , \qquad \mathbb{E}[D] = \mathbb{E}[G] .
+  \label{eq:cross}
+\end{equation}
+In expectation the gain is the mean squared difference of the two predictions. For a single image it also contains a cross term that has zero mean but need not be small, because $\|\eo\|^2 / n \approx 1$ while $G$ is of the order of $10^{-3}$. Section~\ref{sec:ib} measures how much of the decision comes from this term.
+
+\subsection{Cheaper variants and equal budgets}
+\label{sec:variants}
+
+IB-CFG pays for $\varnothing$ at every step, also while it waits. We remove this waste in three ways. \textbf{Probing:} before the switch-on, $\varnothing$ is evaluated only at every $k$-th step; once guidance is on, both predictions are needed anyway. \textbf{Stopping:} guidance ends at a step $e$, either at a fixed timestep or when it no longer moves the image much: after the first step whose displacement $|\sigma_{i+1} - \sigma_i| \sqrt{G_i}$ is below a fraction $r$ of the largest one so far. Both rules are free because they use only predictions that exist. \textbf{Calibration:} the median switch-on step on validation prompts and a fixed stop define one window for all images, which needs no probing at all. The stop rule also works without IB-CFG, with guidance from the first step (\emph{shift stop}); the length of the early window then adapts to the image.
+
+All policies run in the same sampling loop. The batch of a step holds all conditional inputs and only those unconditional inputs that some image needs, so adaptive policies save real time also within a batch. To compare policies at equal computation we fix a budget $B$ of U-Net evaluations per image and give every policy the number of steps it can afford: for $B = 50$, constant CFG takes 25 steps, a half window 33 and the published interval 29. For an adaptive policy, $N$ follows from its mean cost per step on validation prompts.
+
+% =====================================================================
+\section{Experiments}
+
+\subsection{Setup}
+
+\textbf{Data.} Prompts are captions of the COCO 2017 validation set \citep{lin2014coco}, one per image: 200 for tuning and 1{,}000 others for the reported numbers. Image $j$ starts from the same noise for every policy, so all comparisons are paired.
+
+\textbf{Metrics.} Prompt alignment is the CLIP score with ViT-L/14 \citep{radford2021clip,hessel2021clipscore}. Human preference is predicted by PickScore \citep{kirstain2023pickapic} and HPSv2.1 \citep{wu2023hpsv2}. The distance to real images is KID \citep{binkowski2018kid}, which is unbiased for small samples, and FID \citep{heusel2017fid} for 1{,}000 images, both against the 5{,}000 validation images; FID at this size is biased and only comparable within our tables. Diversity is the mean LPIPS distance \citep{zhang2018lpips} between four images of the same prompt. We report differences to constant CFG with 95\,\% confidence intervals from a paired bootstrap over prompts and call a difference significant if its interval excludes zero.
+
+\textbf{Selection.} Restricting guidance weakens it, so each policy gets its own weight from $\gamma \in \{5, 7.5, 11, 14\}$, chosen on 100 validation prompts at $B = 50$; the parameters of the IB variants are chosen on all 200. The rule was fixed before any test image was generated: the highest PickScore among the settings whose CLIP score is at most 0.5 below that of constant CFG with the usual $\gamma = 7.5$. For the middle and late windows, which chose the largest weight, $\gamma = 20$ was tested as well and was not better. At the small budget of $B = 20$ we tuned constant CFG and the length and weight of the early window again.
+
+\textbf{Implementation.} We use SD 1.5 in half precision with the schedulers of diffusers \citep{diffusers} and our own sampling loop, on a laptop GPU (NVIDIA RTX 5060, 8\,GB). In single precision its images differ from those of the diffusers pipeline by at most one of 255 grey levels, for both samplers. In half precision rounding errors grow along the trajectory, as they do for the pipeline itself when only its batch size changes.
+
+\subsection{Where guidance matters (RQ1)}
+\label{sec:rq1}
+
+\todo{results of the test runs: Table main, then the decomposition}
+
+\testtable{main}{Results with 50 U-Net evaluations per image on \num{main-cfg-n} test prompts. Arrows mark significant differences to constant CFG ($\uparrow$ better, $\downarrow$ worse). KID in units of $10^{-3}$.}
+
+\testtable{decomposition}{Where the difference in PickScore between a half window and constant CFG comes from (500 test prompts). The extra steps that the window can afford are worth the third column; guiding only half of these steps costs the next three. The sum is the difference at equal computation.}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\linewidth]{figures/shift.pdf}
+\caption{Mean scores of all runs of the weight sweep on validation prompts (50 evaluations per image; points of a policy differ in $\gamma$) against (a) the mean weight and (b, c) the guidance shift $S$ of Eq.~\eqref{eq:S}. The grey curves are fitted to the filled markers, open markers were scored afterwards.}
+\label{fig:shift}
+\end{figure}
+
+\textbf{What explains the order?} Plotted against the mean weight, the policies lie on separate curves (Fig.~\ref{fig:shift}a): the same amount of guidance is worth much more at the beginning than at the end. Plotted against the guidance shift, they come together (Fig.~\ref{fig:shift}b, c). Over the \num{shift-val-fitted} runs of the first sweep the rank correlation with PickScore rises from \num{shift-val-weight-pick-rho} to \num{shift-val-S-pick-rho} and with HPSv2.1 from \num{shift-val-weight-hps-rho} to \num{shift-val-S-hps-rho}. The reason is visible in Fig.~\ref{fig:signals}c: the sampler removes most of the noise in its first steps, so \num{share-cfg-early}\,\% of the shift of constant CFG lies in the first half of the steps. The scores stop growing near $S \approx 0.9$, which constant CFG reaches with the usual $\gamma = 7.5$.
+
+The other validation runs were scored after the curve had been fitted, and they show its limits. The published interval follows it (root mean square error \num{shift-val-S-pick-interval-rms} in PickScore; the residual of the fit is \num{shift-val-S-pick-sd}). With $\gamma = 20$, however, the middle and the late window miss it by \num{shift-val-middle_g20-pick-gap} and \num{shift-val-late_g20-pick-gap}: a large shift late in the trajectory does not replace guidance at the beginning. IB-CFG falls below the curve as well (error \num{shift-val-S-pick-ib-rms}), because it shares the shift unequally: some images are guided from the first step and others never, and on a saturating curve the former gain less than the latter lose. When the curve is fitted to single images instead of to the mean, this error drops to \num{shift-val-S-pick-ib-rmsimages}. Over all \num{shift-val-runs} runs the rank correlation with PickScore is \num{shift-val-S-pick-rhoall} for $S$ and \num{shift-val-weight-pick-rhoall} for the mean weight.
+
+\subsection{IB-CFG on Stable Diffusion 1.5 (RQ2)}
+\label{sec:ib}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\linewidth]{figures/signals.pdf}
+\caption{Signals on \num{replay-n} validation prompts with 25 steps. (a) The statistic $D$ of IB-CFG without guidance (median, 50\,\% and 80\,\% bands) with two thresholds. (b) The step at which IB-CFG switches guidance on for these thresholds. (c) The direct shift $|\sigma_{i+1} - \sigma_i|\sqrt{G}$ of guidance at every step.}
+\label{fig:signals}
+\end{figure}
+
+\textbf{When does it switch on?} Until IB-CFG switches guidance on, its trajectory is the unguided one, so the switch-on step for any threshold can be read from $D$ logged without guidance (Fig.~\ref{fig:signals}a). With the threshold used for SD3 in \citep{gao2026ibcfg}, $\log\beta^* = 10$, guidance starts at the very first step for \num{onset-10-atzero}\,\% of the images, and IB-CFG is almost constant CFG. With $\log\beta^* = 7$ the median switch-on step is \num{onset-7-median} of 25, but it ranges widely between images (quartiles \num{onset-7-q25} and \num{onset-7-q75}), and \num{onset-7-never}\,\% are never guided. The crossing is not a lasting transition either: in \num{recross-7}\,\% of the images $D$ falls below the threshold again within the first 20 steps.
+
+\textbf{What decides it?} Equation~\eqref{eq:cross} explains the spread. Between images, the standard deviation of the cross term is \num{cross-sd-min} to \num{cross-sd-max} times the mean of $G$, depending on the step, and the term accounts for \num{cross-share-min}--\num{cross-share-max}\,\% of the variance of $D$. The decision for a single image therefore depends mostly on a term that carries no guidance gain in expectation. If the threshold is applied to $G$, which has the same expectation for an ideal model, the images switch on at unrelated steps (rank correlation with the published rule between $\num{rho-min}$ and $\num{rho-max}$). Nor does the prompt settle the decision: when we repeat the same 100 prompts with four initial noises, the prompt explains a share of only \num{iccD-7} (95\,\% confidence interval \num{iccD-7-ci}) of the variance of the switch-on step at $\log\beta^* = 7$. \todo{results on the test prompts, shuffled control}
+
+\subsection{Making IB-CFG cheaper (RQ3)}
+
+\todo{results}
+
+\subsection{Other budgets and another sampler (RQ4)}
+
+\todo{results}
+
+\subsection{Demo}
+
+The demo is a web page that generates one prompt with several policies side by side, from the same initial noise. The images appear while they are being denoised; below each one a strip of cells shows which steps were guided, with the number of U-Net evaluations and the measured time. One mode gives every policy the same number of steps, which shows what a policy saves; the other gives every policy the same budget, which shows what the saved evaluations buy. Policies with different decisions run in one batch because the sampler builds the batch of every step from the inputs that are needed. \todo{time per image in the demo}
+
+% =====================================================================
+\section{Conclusions}
+
+\todo{conclusions}
+
+% =====================================================================
+\bibliographystyle{unsrtnat}
+\bibliography{references}
+
+\end{document}

@@ -24,6 +24,7 @@ from wtg import data, paths                                      # noqa: E402
 from wtg.data import load_block                                  # noqa: E402
 
 OUT = paths.OUT / "figures"
+WIDTH = 5.5                                                               # inches: text width of the report (NeurIPS style), so text is printed at its real size
 INK, SOFT, GRID, AXIS = "#191919", "#666666", "#e7e7e7", "#c2c2c2"          # text, secondary text, grid, axis lines
 # family -> (label, colour, marker)
 FAMILY = {
@@ -37,12 +38,12 @@ FAMILY = {
     "ib_cheap": ("IB-CFG, reduced cost (ours)", "#6a4ce2", "v"),          # same family, same colour
 }
 plt.rcParams.update({
-    "font.family": "sans-serif", "font.sans-serif": ["Segoe UI", "DejaVu Sans"], "font.size": 8, "axes.titlesize": 8.5,
-    "axes.labelsize": 8, "xtick.labelsize": 7.5, "ytick.labelsize": 7.5, "legend.fontsize": 7.5, "legend.frameon": False,
+    "font.family": "sans-serif", "font.sans-serif": ["Segoe UI", "DejaVu Sans"], "font.size": 7.5, "axes.titlesize": 8,
+    "axes.labelsize": 7.5, "xtick.labelsize": 7, "ytick.labelsize": 7, "legend.fontsize": 7, "legend.frameon": False,
     "text.color": INK, "axes.labelcolor": SOFT, "xtick.color": SOFT, "ytick.color": SOFT, "axes.edgecolor": AXIS,
     "axes.linewidth": 0.8, "axes.grid": True, "grid.color": GRID, "grid.linewidth": 0.6, "axes.axisbelow": True,
     "axes.spines.top": False, "axes.spines.right": False, "xtick.major.size": 0, "ytick.major.size": 0,
-    "lines.linewidth": 1.6, "lines.markersize": 5.5, "lines.solid_capstyle": "round", "figure.dpi": 150,
+    "lines.linewidth": 1.5, "lines.markersize": 5, "lines.solid_capstyle": "round", "figure.dpi": 150,
     "pdf.fonttype": 42, "axes.titlelocation": "left", "axes.titleweight": "semibold",
 })
 
@@ -51,7 +52,7 @@ def save(fig, name):
     """Write a figure as PDF (vector, for LaTeX) and PNG (for slides and the README)."""
     OUT.mkdir(parents=True, exist_ok=True)
     fig.savefig(OUT / f"{name}.pdf", bbox_inches="tight")
-    fig.savefig(OUT / f"{name}.png", bbox_inches="tight", dpi=220)
+    fig.savefig(OUT / f"{name}.png", bbox_inches="tight", dpi=300)
     plt.close(fig)
     print("figure", OUT / f"{name}.pdf")
 
@@ -81,7 +82,7 @@ def signals():
     r = load("replay.json")
     N, violet = r["steps"], FAMILY["ib"][1]
     x = np.arange(N)
-    fig, ax = plt.subplots(1, 3, figsize=(6.6, 2.1), constrained_layout=True)
+    fig, ax = plt.subplots(1, 3, figsize=(WIDTH, 1.95), constrained_layout=True)
     # (a) D along the unguided trajectory, with the thresholds exp(-log beta*)
     band(ax[0], x, r["signals"]["none"]["D"], violet, 1e3)
     for lb in (6, 7):
@@ -129,7 +130,7 @@ def gamma():
     r = load("selection.json")
     source = {f: "ib_gamma" if f == "ib" else f for f in FAMILY if f not in ("ib_cheap", "stop")}      # the IB sweep has its own entry
     fams = [f for f in source if source[f] in r]
-    fig, ax = plt.subplots(1, 2, figsize=(6.0, 2.6), constrained_layout=True)
+    fig, ax = plt.subplots(1, 2, figsize=(WIDTH, 2.5), constrained_layout=True)
     for f in fams:
         label, colour, marker = FAMILY[f]
         sweep = r[source[f]]
@@ -159,7 +160,7 @@ def frontier(n=500):
     specs = [s for b in ("test_main.yaml", "test_steps.yaml") if (paths.CONFIGS / b).exists() for s in load_block(paths.CONFIGS / b)
              if (paths.RESULTS / s["id"] / "metrics.json").exists()]       # test_steps: constant CFG at 26 and 66 evaluations
     runs = [(s["family"], Run(s, n)) for s in specs]
-    fig, ax = plt.subplots(1, 3, figsize=(6.6, 2.35), constrained_layout=True)
+    fig, ax = plt.subplots(1, 3, figsize=(WIDTH, 2.25), constrained_layout=True)
     for a, (key, title) in zip(ax, (("pick", "(a) PickScore"), ("hps", "(b) HPSv2.1"), ("clip", "(c) CLIP score"))):
         for f in ("cfg", "early", "middle", "late", "interval", "stop", "ib_cheap"):
             pts = sorted((r.nfe, float(r.score[key].mean())) for g, r in runs if g == f)
@@ -187,7 +188,7 @@ def shift(part="val"):
     panels = (("mean_weight", "pick", "(a) mean weight", "mean of γ − 1 over the steps", "PickScore"),
               ("shift", "pick", "(b) guidance shift", "guidance shift S", "PickScore"),
               ("shift", "hps", "(c) guidance shift", "guidance shift S", "HPSv2.1"))
-    fig, ax = plt.subplots(1, 3, figsize=(6.6, 2.35), constrained_layout=True)
+    fig, ax = plt.subplots(1, 3, figsize=(WIDTH, 2.25), constrained_layout=True)
     for a, (x, y, title, xlabel, ylabel) in zip(ax, panels):
         fit = r[f"{x}:{y}"]
         grid = np.linspace(0, max(p[x] for p in r["runs"]) * 1.03, 200)
@@ -197,10 +198,14 @@ def shift(part="val"):
             seen = m < r["n_fitted"]                                      # open markers: scored after the curve was fitted
             a.plot(p[x], p[y], ls="none", marker=marker, ms=marker_size(marker), color=colour, mfc=colour if seen else "white",
                    mec="white" if seen else colour, mew=0.8 if seen else 1.3, label=label, zorder=3)
-        a.text(0.97, 0.05, f"rank correlation {fit['spearman_fitted']:.3f}", transform=a.transAxes, ha="right", fontsize=7, color=INK)
+        rho = [f"{fit[k]:.3f}" for k in ("spearman_fitted", "spearman")]  # of the runs of the fit, and of all runs
+        words = f"rank correlation\nfilled {rho[0]}, all {rho[1]}" if r["n_fitted"] < len(r["runs"]) else f"rank correlation {rho[1]}"
+        a.text(0.97, 0.05, words, transform=a.transAxes, ha="right", fontsize=6.5, color=INK, linespacing=1.25)
         a.set(title=title, xlabel=xlabel, ylabel=ylabel)
-    found = dict(zip(*ax[0].get_legend_handles_labels()[::-1]))           # one entry per family
-    fig.legend(found.values(), found.keys(), loc="outside lower center", ncols=len(found), columnspacing=1.1, handletextpad=0.2)
+    shown = {p["family"] for p in r["runs"]}                              # one filled marker per family in the legend
+    names = {f: v for f, v in {"none": ("no guidance", SOFT, "o"), **FAMILY}.items() if f in shown}
+    keys = [plt.Line2D([], [], ls="none", marker=m, ms=marker_size(m), color=c, mec="white", mew=0.8) for _, c, m in names.values()]
+    fig.legend(keys, [v[0] for v in names.values()], loc="outside lower center", ncols=4, columnspacing=1.4, handletextpad=0.2)
     save(fig, "shift" if part == "val" else f"shift_{part}")
 
 
@@ -238,7 +243,7 @@ def tradeoff(n=500):
              if s["budget"] == 50 and s["family"] in ("cfg", "default", "early", "middle", "late", "interval")}
     runs = [({"default": "cfg"}.get(s["family"], s["family"]), Run(s, n)) for s in specs.values() if (paths.RESULTS / s["id"] / "metrics.json").exists()]
     runs = [(f, r) for f, r in runs if r.kid is not None]
-    fig, ax = plt.subplots(1, 2, figsize=(6.6, 2.6), constrained_layout=True)
+    fig, ax = plt.subplots(1, 2, figsize=(WIDTH, 2.45), constrained_layout=True)
     for a, (key, title) in zip(ax, (("pick", "PickScore"), ("clip", "CLIP score"))):
         for f in ("cfg", "early", "interval", "middle", "late"):
             pts = sorted((r.spec["policy"]["gamma"], r.kid, float(r.score[key].mean())) for g, r in runs if g == f)
@@ -264,7 +269,7 @@ def schedules(budget=50, families=("cfg", "early", "middle", "late", "interval",
     specs = [specs[f] for f in families if f in specs and (paths.RESULTS / specs[f]["id"] / "gen.npz").exists()]
     if not specs:
         return
-    fig, ax = plt.subplots(figsize=(6.6, 0.33 * len(specs) + 0.55), constrained_layout=True)
+    fig, ax = plt.subplots(figsize=(WIDTH, 0.29 * len(specs) + 0.5), constrained_layout=True)
     with_prompt, guide = "#bcd7f7", "#1f5fae"                              # light and dark step of one blue
     for row, spec in enumerate(specs):
         with np.load(paths.RESULTS / spec["id"] / "gen.npz") as g:
@@ -291,7 +296,7 @@ def schedules(budget=50, families=("cfg", "early", "middle", "late", "interval",
                loc="outside lower center", ncols=3, handlelength=1.1, handleheight=0.9)
     ax.text(0, 0.52, "noise", fontsize=7, color=SOFT, va="bottom")
     ax.text(1, 0.52, "image", fontsize=7, color=SOFT, va="bottom", ha="right")
-    ax.annotate("", (0.94, 0.62), (0.055, 0.62), arrowprops={"arrowstyle": "->", "color": SOFT, "lw": 0.8}, annotation_clip=False)
+    ax.annotate("", (0.915, 0.64), (0.085, 0.64), arrowprops={"arrowstyle": "->", "color": SOFT, "lw": 0.8}, annotation_clip=False)
     ax.set(xlim=(0, 1), ylim=(-len(specs) + 0.55, 0.8))
     ax.set_axis_off()
     save(fig, "schedules")
@@ -309,7 +314,7 @@ def examples(prompts=(205, 210, 216, 219), families=("cfg", "early", "middle", "
     if not specs:
         return
     text = {r["j"]: r["prompt"] for split in data.SPLITS for r in data.load(split)}
-    size = 1.1                                                            # inches per image
+    size = WIDTH / len(specs)                                             # inches per image
     fig, ax = plt.subplots(len(prompts), len(specs), figsize=(size * len(specs), (size + 0.16) * len(prompts)), squeeze=False,
                            gridspec_kw={"wspace": 0.03, "hspace": 0.17})
     for m, j in enumerate(prompts):

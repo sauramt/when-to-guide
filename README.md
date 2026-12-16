@@ -9,12 +9,25 @@ claim was tested on different models and metrics, and the most recent method sti
 This project compares these choices on one model (Stable Diffusion 1.5) **at equal compute**, ports the NeurIPS 2026
 method IB-CFG to it, and makes that method cheaper. Nothing is trained.
 
-**Status (16 December): tuning on the validation prompts is almost finished, the test runs start today.** The results below are
-from 100 to 200 validation prompts and serve to choose settings; the numbers of the report will come from 1,000 other prompts.
+**Status (16 December): the settings are chosen on the validation prompts, the test runs are on their way** (they end on 17 December). The numbers of the
+report will come from 1,000 test prompts.
 
-## Preliminary results (validation prompts)
+## First test results (500 test prompts, 50 U-Net evaluations per image)
 
-All policies at the same cost of 50 U-Net evaluations per image, each with its chosen guidance weight; PickScore predicts human
+| Policy | Steps | Weight | PickScore against constant CFG | KID (×10⁻³, lower is better) |
+|---|---|---|---|---|
+| constant CFG | 25 | 7.5 | reference (21.47) | 3.35 |
+| early window (first half) | 33 | 11 | −0.07 [−0.11, −0.03] | 4.75 |
+| published interval | 29 | 11 | −0.22 [−0.29, −0.16] | 3.04 |
+| middle window | 33 | 14 | −0.32 [−0.38, −0.25] | 3.50 |
+| late window | 33 | 14 | −0.71 [−0.78, −0.63] | 6.48 |
+
+The order is the one of the validation prompts. At equal compute none of these policies beats constant CFG with fewer steps; the early window comes closest in
+PickScore, while the interval keeps the images as close to real photos as constant CFG does.
+
+## Results on the validation prompts
+
+They serve to choose the settings (100 to 200 prompts). All policies at the same cost of 50 U-Net evaluations per image, each with its chosen guidance weight; PickScore predicts human
 preference, differences are paired, with 95 % confidence intervals.
 
 | Policy | Steps | Weight | PickScore against constant CFG |
@@ -39,8 +52,8 @@ for every image −0.03 [−0.09, +0.03], IB-CFG at its best threshold (log β* 
 2. **One measured quantity explains most of the order.** The *guidance shift* S adds up how far guidance moves the image at every step. Against the mean guidance
    weight the policies lie on different curves; against S the fixed schedules with weights up to 14 fall close to one (rank correlation with PickScore 0.95 on
    the 17 runs of the fit). IB-CFG lies below it, because it guides some images from the first step and others never. **Limit:** with weight 20 the middle and
-   late windows score 0.27 and 0.51 below the curve, so a strong push late does not replace guidance at the beginning. The figure was drawn before these two
-   runs; over all 32 runs the rank correlation is 0.78.
+   late windows score 0.27 and 0.51 below the curve, so a strong push late does not replace guidance at the beginning. Over all 32 runs
+   the rank correlation is 0.78 (0.42 for the mean weight).
 
    ![Scores against the mean weight and against the guidance shift](docs/figures/shift.png)
 
@@ -48,6 +61,13 @@ for every image −0.03 [−0.09, +0.03], IB-CFG at its best threshold (log β* 
    another initial noise guidance starts at another step (the prompt explains about 40 % of the variance of the switch-on step).
 
    ![Signals along the sampling trajectory](docs/figures/signals.png)
+
+## Report
+
+`report/` holds the LaTeX source in the style of the NeurIPS conference (single column, at most 8 pages) and the current `draft.pdf`; red text marks what is still
+open. To edit it, change `GenAI_Final_WhenToGuide_Group8.tex`. The numbers, tables and plots in it are written by `scripts/make_tables.py` and `make_figures.py`.
+`bash report/build.sh pdf` compiles it, or upload the folder to Overleaf. The names and student numbers of the authors are in `report/authors.tex`, which is not in
+this public repository.
 
 ## Policies
 
@@ -114,8 +134,8 @@ of steps or with the same number of U-Net evaluations. Below every image it show
 cost. `python demo/make_gallery.py` writes a static page with prepared examples (`demo/gallery.html`) that opens without Python.
 
 `python demo/make_blind_test.py` writes `demo/blind_test.html`, a page for a blind comparison by people: random prompts, two
-images from the same noise, random sides. It saves the votes as a file, and `python scripts/blind_votes.py votes/*.json`
-counts them and checks how often PickScore agrees.
+images from the same noise, random sides. It ends with a short code that contains the votes; `python scripts/blind_votes.py votes.txt`
+reads the codes, counts the votes and checks how often PickScore agrees with them.
 
 ## Layout
 
@@ -130,6 +150,7 @@ scripts/    download_assets.py, check_correctness.py        setup and test again
             make_tables.py, make_figures.py, benchmark.py   tables, figures and timings
             export_images.py, compare_images.py             example images; distance to the image of constant CFG
 demo/       app.py (interactive page), make_gallery.py (static page), make_blind_test.py (votes of people)
+report/     LaTeX source of the report in the NeurIPS style, draft.pdf, build.sh
 tests/      unit tests with a dummy U-Net
 ```
 
