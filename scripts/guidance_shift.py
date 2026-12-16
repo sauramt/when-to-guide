@@ -38,6 +38,7 @@ from wtg.policies import SIGNALS, noise_levels                   # noqa: E402
 
 SCORES = ("pick", "clip", "hps")
 FITTED = ("signals.yaml", "val_gamma.yaml")                               # 17 runs: no guidance, constant CFG and the half windows
+FIXED = {"cfg", "early", "early_p", "middle", "late", "interval", "linear", "cosine"}       # families with the same guided steps for every image
 NEW = ("val_interval_gamma.yaml", "val_gamma_edge.yaml", "val_ib_gamma.yaml", "val_ib_beta.yaml")      # scored afterwards
 
 BOUNDS = ([-np.inf, 0, 1e-3], np.inf)                                     # of low, gain, scale: the curve rises and saturates
@@ -125,16 +126,24 @@ def show(name, r):
 
 def transfer(val, test):
     """Predict the test runs with the curves of the validation prompts. Other prompts have another mean score, so one constant
-    per score is estimated from the test runs; the shape of the curve and the order of the runs are not adjusted."""
+    per score is estimated from the test runs; the shape of the curve and the order of the runs are not adjusted.
+
+    Two groups of runs: "all", and "fixed", the schedules that guide the same steps in every image. The adaptive policies are
+    left out of the second one because a curve of the mean shift cannot describe a policy that gives every image another shift."""
     out = {}
-    for x in ("shift", "mean_weight"):
-        for k in SCORES:
-            f = val[f"{x}:{k}"]
-            predicted = curve(np.array([r[x] for r in test["runs"]]), f["low"], f["gain"], f["scale"])
-            y = np.array([r[k] for r in test["runs"]])
-            error = (y - predicted) - np.mean(y - predicted)
-            out[f"{x}:{k}"] = {"offset": float(np.mean(y - predicted)), "rms": float(np.sqrt(np.mean(error ** 2))),
-                               "spread": float(y.std()), "spearman": float(spearmanr(predicted, y)[0])}
+    for group, runs in (("all", test["runs"]), ("fixed", [r for r in test["runs"] if r["family"] in FIXED])):
+        for x in ("shift", "mean_weight"):
+            for k in SCORES:
+                f = val[f"{x}:{k}"]
+                predicted = curve(np.array([r[x] for r in runs]), f["low"], f["gain"], f["scale"])
+                y = np.array([r[k] for r in runs])
+                error = (y - predicted) - np.mean(y - predicted)
+                out[f"{group}:{x}:{k}"] = {"runs": len(runs), "offset": float(np.mean(y - predicted)), "rms": float(np.sqrt(np.mean(error ** 2))),
+                                           "spread": float(y.std()), "spearman": float(spearmanr(predicted, y)[0])}
+                if group == "fixed":                                      # how far the other runs lie from the curve that fits the fixed schedules
+                    offset = np.mean(y - predicted)
+                    out[f"{group}:{x}:{k}"]["others"] = {r["run"]: float(r[k] - offset - curve(r[x], f["low"], f["gain"], f["scale"]))
+                                                         for r in test["runs"] if r["family"] not in FIXED}
     return out
 
 
@@ -153,6 +162,6 @@ if __name__ == "__main__":
         show("test prompts, 50 U-Net evaluations per image", out["test"])
         out["transfer"] = transfer(out["val"], out["test"])
         for name, e in out["transfer"].items():
-            print(f"  curve of the validation prompts on the test runs, {name:16s}: rms error {e['rms']:.3f} (spread of the runs {e['spread']:.3f}), "
+            print(f"  curve of the validation prompts on the test runs, {name:22s} ({e['runs']} runs): rms error {e['rms']:.3f} (spread of the runs {e['spread']:.3f}), "
                   f"rank correlation {e['spearman']:.3f}")
     json.dump(out, open(paths.RESULTS / "guidance_shift.json", "w"), indent=1)

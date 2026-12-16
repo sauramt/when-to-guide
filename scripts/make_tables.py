@@ -338,9 +338,10 @@ def shift_macros(r):
     """Numbers of scripts/guidance_shift.py for the text: shift-<part>-<x>-<score>-<value>, x = S or weight."""
     m = {}
     for name, e in r.pop("transfer", {}).items():                         # validation curves applied to the test runs
-        x, k = name.split(":")
-        key = f"shift-transfer-{'S' if x == 'shift' else 'weight'}-{k}"
-        m |= {f"{key}-rms": f"{e['rms']:.2f}", f"{key}-spread": f"{e['spread']:.2f}", f"{key}-rho": f"{e['spearman']:.3f}"}
+        group, x, k = name.split(":")                                     # group: all runs, or only the fixed schedules
+        key = f"shift-transfer-{group}-{'S' if x == 'shift' else 'weight'}-{k}"
+        m |= {f"{key}-rms": f"{e['rms']:.2f}", f"{key}-spread": f"{e['spread']:.2f}", f"{key}-rho": f"{e['spearman']:.3f}", f"{key}-runs": str(e["runs"])}
+        m |= {f"{key}-{run.split('_', 2)[-1]}": f"{abs(d):.2f}" for run, d in e.get("others", {}).items()}       # distance of the adaptive policies
     for part, v in r.items():
         m |= {f"shift-{part}-runs": str(len(v["runs"])), f"shift-{part}-fitted": str(v["n_fitted"])}
         for x, name in (("shift", "S"), ("mean_weight", "weight")):
@@ -379,7 +380,7 @@ if __name__ == "__main__":
     ddim = [s for s in ddim if s not in saving]
     main = [s for s in ddim if s["budget"] == 50]
     none25 = [s for s in main if s["family"] == "none" and s["steps"] == 25]
-    main = [s for s in main if s not in none25]
+    main = [s for s in main if s not in none25 and s["family"] != "ib_shuffled"]        # the shuffled control costs less: table samesteps
     def largest(rows):
         """The rows with the most prompts: 1,000 once the extended block is complete, so one table never mixes two sizes."""
         return [x for x in rows if x[1].n == max(r.n for _, r, _ in rows)]
@@ -426,6 +427,12 @@ if __name__ == "__main__":
                            f"{key}-d{k}-abs": f"{abs(x):.{digits}f}"}         # the size, for "loses ..." and "better by ..."
                 row |= {f"d_{k}": x, f"d_{k}_lo": lo, f"d_{k}_hi": hi}
             csv_rows.append(row)
+
+    # Constant CFG and the windows with every tested weight at 50 evaluations: weight-<family>-<gamma>-<score>, e.g. weight-cfg-14-kid.
+    for s in specs:
+        if s["budget"] == 50 and s.get("scheduler", "ddim") == "ddim" and s["family"] != "none" and "gamma" in s["policy"] and available(s):
+            r, key = Run(s, 500), f"weight-{s['family']}-{s['policy']['gamma']:g}"
+            macros |= {f"{key}-pick": f"{r.score['pick'].mean():.2f}", f"{key}-hps": f"{r.score['hps'].mean():.2f}", f"{key}-kid": f"{r.kid:.2f}"}
 
     dec_tex, dec_md, dec_macros = decomposition(ddim)
     if dec_tex:

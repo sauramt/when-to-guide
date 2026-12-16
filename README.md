@@ -9,7 +9,7 @@ claim was tested on different models and metrics, and the most recent method sti
 This project compares these choices on one model (Stable Diffusion 1.5) **at equal compute**, ports the NeurIPS 2026
 method IB-CFG to it, and makes that method cheaper. Nothing is trained.
 
-**Status (16 December, 15:30): all settings are chosen on the validation prompts, the test runs are on their way** (they end on 17 December). The numbers of the
+**Status (16 December, 16:30): all settings are chosen on the validation prompts, the test runs are on their way** (they end on 17 December). The numbers of the
 report will come from 1,000 test prompts.
 
 ## Test results so far (500 test prompts, 50 U-Net evaluations per image)
@@ -29,7 +29,13 @@ report will come from 1,000 test prompts.
 
 - No policy beats constant CFG at this budget. Guiding the first 75 % of the steps is level with it; the later guidance starts, the more is lost.
 - IB-CFG, which decides for every image when guidance starts, is worse than constant CFG at both thresholds. Our cheaper version skips evaluations that it does not need, but the steps bought with them do not help.
+- The decision of IB-CFG does not fit the image. We gave its switch-on steps (log β* = 7) to other prompts at random and the images were as good: difference +0.01 [−0.07, +0.09]. How much is lost depends on how late guidance starts
+  (right plot below), not on which image gets which step.
+- IB-CFG does bring the images closer to real photos than constant CFG with the same weight 14 (KID 3.98 against 5.63), which agrees with the FID gains of its paper. Constant CFG with the usual weight 7.5 reaches 3.35 and has the better PickScore.
 - A stop that is decided for every image (shift stop) is no better than a fixed window of the same cost.
+- The *guidance shift* (explained below) predicts the test scores of the seven fixed schedules with an error of 0.09 PickScore; with the mean weight the error is 0.24, as large as the spread of the scores.
+
+![IB-CFG: its statistic, the step at which it switches guidance on, and the loss by switch-on step](docs/figures/signals.png)
 
 **With 20 evaluations per image the picture changes,** because every additional step is worth more: the early window with 13 steps is level with constant CFG with 10 steps
 in PickScore (+0.04 [−0.01, +0.08]), but worse in CLIP score (−0.33) and KID (+1.34). The middle and the late window lose at this budget as well (−0.25 and −0.54).
@@ -69,9 +75,7 @@ for every image −0.03 [−0.09, +0.03], IB-CFG at its best threshold (log β* 
    ![Scores against the mean weight and against the guidance shift](docs/figures/shift.png)
 
 3. **The switch-on rule of IB-CFG is noisy on this model.** Its statistic is dominated by a term without guidance information, and with the same prompt and
-   another initial noise guidance starts at another step (the prompt explains about 40 % of the variance of the switch-on step).
-
-   ![Signals along the sampling trajectory](docs/figures/signals.png)
+   another initial noise guidance starts at another step (the prompt explains about 40 % of the variance of the switch-on step). See the first two plots of the figure above.
 
 ## Report
 
