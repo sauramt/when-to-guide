@@ -37,7 +37,7 @@ NAMES = {                                                                 # fami
     "linear": "linear schedule", "cosine": "cosine schedule",
     "early_weak": "early window, smaller weight", "early": "early window", "middle": "middle window", "late": "late window", "interval": "published interval",
     "ib": "IB-CFG (published)", "ib_late": r"IB-CFG, $\log\beta^* = 7$", "ib_shuffled": r"IB-CFG, $\log\beta^* = 7$, shuffled",
-    "ib_cheap": "IB-CFG, reduced cost (ours)", "early_p": "early window, tuned length", "stop": "shift stop (ours)",
+    "ib_cheap": "IB-CFG, reduced cost (ours)", "early_p": r"early window, 75\,\%", "stop": "shift stop (ours)",
     "first75": r"guidance in the first 75\,\%", "first50": r"guidance in the first 50\,\%", "first25": r"guidance in the first 25\,\%"}
 ORDER = list(NAMES)
 PER_IMAGE = ("clip", "pick", "hps")                                       # higher is better; KID: lower is better
@@ -262,6 +262,23 @@ def equal_weights(specs, n=500):
     return out
 
 
+PAIRS = (("early_p", "early"), ("stop", "early_p"), ("ib_cheap", "ib"), ("early", "ib"), ("early_p", "ib"), ("stop", "ib_cheap"))
+
+
+def pair_macros(name, rows):
+    """Differences between two policies of one table, neither of them constant CFG: pair-<table>-<a>-<b>-<score>, a minus b."""
+    runs, m = {f: r for f, r, _ in rows}, {}
+    for a, b in PAIRS:
+        if a in runs and b in runs:
+            d = runs[a].versus(runs[b])
+            for k, digits in (("pick", 3), ("hps", 2), ("clip", 2), ("kid", 2)):
+                if k in d:
+                    x, lo, hi = d[k]
+                    m |= {f"pair-{name}-{a}-{b}-{k}": f"{x:+.{digits}f}", f"pair-{name}-{a}-{b}-{k}-ci": f"[{lo:+.{digits}f}, {hi:+.{digits}f}]"}
+            m[f"pair-{name}-{a}-{b}-abs"] = f"{abs(d['pick'][0]):.3f}"    # size of the PickScore difference, for "better by ..."
+    return m
+
+
 def replay_macros(r):
     """Numbers of the analysis of the logged signals (scripts/replay.py), for the text."""
     pct = lambda x: f"{100 * x:.0f}"
@@ -351,6 +368,7 @@ if __name__ == "__main__":
     specs = [r for b in BLOCKS if (paths.CONFIGS / b).exists() for r in load_block(paths.CONFIGS / b)]
     specs = {(s["id"]): s for s in specs if s.get("samples", [0]) == [0]}.values()      # the extra seeds belong to the same ids
     ddim = [s for s in specs if s.get("scheduler", "ddim") == "ddim"]
+    assert all(s["policy"]["p"] == 0.75 for s in specs if s["family"] == "early_p"), "the name of the tuned early window in NAMES is wrong"
     tables, macros, csv_rows = {}, {}, []
 
     # Main table: the budget of 50 evaluations, and the two references without guidance.
@@ -386,6 +404,7 @@ if __name__ == "__main__":
         if not rows:
             continue
         (OUT / f"{name}.tex").write_text(latex(rows, cols), encoding="utf8", newline="\n")
+        macros |= pair_macros(name, rows)
         for f, r, d in rows:
             key = f"{name}-{f}"
             macros |= {f"{key}-N": str(r.spec["steps"]), f"{key}-C": f"{r.nfe:.1f}", f"{key}-n": str(r.n),

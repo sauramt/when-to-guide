@@ -38,6 +38,7 @@ SELECTED = yaml.safe_load(open(paths.CONFIGS / "selected.yaml", encoding="utf8")
 POLICIES = {
     "Constant CFG": ("cfg", "#257de0"),
     "Early window": ("early", "#f47230"),
+    "Early window, 75 %": ("early_p", "#b04a12"),
     "Middle window": ("middle", "#00b894"),
     "Late window": ("late", "#f2a600"),
     "Published interval": ("interval", "#ee7fac"),
@@ -100,7 +101,8 @@ def n_steps(spec, budget):
 def chosen(name, budget=None):
     """Entry of selected.yaml behind a name of the page; small budgets have their own settings for some policies."""
     key = POLICIES[name][0]
-    return SELECTED.get(f"{key}_b20", SELECTED[key]) if budget is not None and budget <= 26 else SELECTED[key]
+    tuned_at = "" if budget is None or budget > 28 else "_b20" if budget > 15 else "_b12"       # the closest budget with its own tuning
+    return SELECTED.get(key + tuned_at, SELECTED[key])
 
 
 def build(name, gamma, budget=None):
@@ -293,7 +295,7 @@ def page(sd, preview, autorun=False):
             mode = gr.Radio(["same steps", "same compute"], value="same steps", label="Compare with the", scale=2)
         with gr.Row():
             steps = gr.Slider(10, 50, value=25, step=1, label="Steps N (same steps)")
-            budget = gr.Slider(20, 80, value=50, step=2, label="U-Net evaluations per image (same compute)")
+            budget = gr.Slider(12, 80, value=50, step=2, label="U-Net evaluations per image (same compute)")
             own = gr.Checkbox(value=True, label="Each policy at its best guidance weight")
             gamma = gr.Slider(1.5, 16, value=7.5, step=0.5, label="Guidance weight for all (if the box is off)")
         cells = []

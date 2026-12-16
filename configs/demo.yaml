@@ -3,6 +3,9 @@
 defaults: {split: spare, prompts: [1256, 1259, 1269, 1276, 1252, 1265, 1213, 1231, 1286, 1293],
   scheduler: ddim}
 runs:
+  - {id: demo_N6_cfg_g11, family: cfg, budget: 12, steps: 6, policy: {policy: cfg, gamma: 11}}
+  - {id: demo_N8_early_g11, family: early, budget: 12, steps: 8, policy: {policy: window, pos: early, gamma: 11, p: 0.5}}
+  - {id: demo_N7_early_p0.75_g11, family: early_p, budget: 12, steps: 7, policy: {policy: window, pos: early, gamma: 11, p: 0.75}}
   - {id: demo_N10_cfg_g7.5, family: cfg, budget: 20, steps: 10, policy: {policy: cfg, gamma: 7.5}}
   - {id: demo_N13_early_g11, family: early, budget: 20, steps: 13, policy: {policy: window, pos: early, gamma: 11, p: 0.5}}
   - {id: demo_N13_middle_g14, family: middle, budget: 20, steps: 13, policy: {policy: window, gamma: 14, pos: middle, p: 0.5}}

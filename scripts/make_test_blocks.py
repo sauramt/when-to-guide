@@ -148,6 +148,7 @@ if __name__ == "__main__":
         return [f for f in (*FIXED, *OURS) if f in setting and not (f == "early_p" and same)]
 
     ours = [f for f in families(50) if f in OURS]
+    tiny = [f for f in families(12) if f in ("cfg", "early", "early_p")] if "cfg_b12" in setting else []          # tested at 12 evaluations
 
     default = {"policy": "cfg", "gamma": 7.5}                              # what most users of SD 1.5 run
     ib = run("ib", 50, 25, setting["ib"])
@@ -208,8 +209,7 @@ if __name__ == "__main__":
     write("test_schedules.yaml", ["Increasing guidance weights (Muse, MDT, Wang et al.) with the same mean weight as the tuned constant CFG."],
           {"split": "test", "n": 500, "scheduler": "ddim"},
           [run(f, 50, 25, {"policy": f, "gamma": setting["cfg"]["gamma"]}) for f in ("linear", "cosine")])
-    if "cfg_b12" in setting:
-        tiny = [f for f in families(12) if f in ("cfg", "early", "early_p")]
+    if tiny:
         rows = [at(f, 12) for f in tiny]                                  # and constant CFG with as many steps as the windows, for the decomposition
         rows += [run("cfg", 2 * N, N, setting["cfg_b12"]) for N in sorted({r["steps"] for r in rows if r["family"] != "cfg"})]
         if setting["cfg_b12"] != default:                                 # what most users of SD 1.5 run
@@ -226,14 +226,14 @@ if __name__ == "__main__":
     timing = [run("none", 25, 25, {"policy": "none"}), at("cfg", 50), at("early", 38), at("early", 50), ib, *(at(f, 50) for f in ours)]
     write("timing.yaml", ["Policies to time on an idle GPU: python scripts/benchmark.py configs/timing.yaml"], {"split": "val"}, timing)
 
-    demo = [at(f, b, prefix="demo") for b in (20, 50) for f in families(b)]
+    demo = [at(f, b, prefix="demo") for b in (12, 20, 50) for f in (tiny if b == 12 else families(b))]
     demo.append(run("none", 25, 25, {"policy": "none"}, prefix="demo"))
     write("demo.yaml", ["Images of the static gallery (demo/make_gallery.py): the example prompts of demo/app.py."],
           {"split": "spare", "prompts": EXAMPLES, "scheduler": "ddim"}, demo)
 
     # The chosen settings, for the demo and for readers of the repository.
     table = {f: {"policy": setting[f], "cost_per_step": cost_per_step(sel[f]["chosen"])} for f in (*FIXED, "ib", *ours)}
-    table |= {f: {"policy": setting[f], "cost_per_step": cost_per_step(sel[f]["chosen"])} for f in setting if f.endswith("_b20")}
+    table |= {f: {"policy": setting[f], "cost_per_step": cost_per_step(sel[f]["chosen"])} for f in setting if f.endswith(("_b20", "_b12"))}
     for f in table:
         if setting[f].get("stop"):                                        # the share of guided steps depends on N: several measurements
             table[f] = {"policy": setting[f], "cost": measured_cost(setting[f], sel[f]["chosen"])}

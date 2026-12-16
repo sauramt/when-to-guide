@@ -11,4 +11,7 @@ stop: {policy: {policy: ib, gamma: 11, log_beta: null, stop: [shift, 0.1]}, cost
 ib_cheap: {policy: {policy: ib, gamma: 14, log_beta: 10, k: 2, stop: [shift, 0.1]}, cost: {10: 18.61, 12: 21.7, 22: 37.81, 29: 48.47}}
 cfg_b20: {policy: {policy: cfg, gamma: 7.5}, cost_per_step: 2.0}
 early_p_b20: {policy: {policy: window, pos: early, gamma: 11, p: 0.75}, cost_per_step: 1.727}
+cfg_b12: {policy: {policy: cfg, gamma: 11}, cost_per_step: 2.0}
+early_b12: {policy: {policy: window, pos: early, gamma: 11, p: 0.5}, cost_per_step: 1.5}
+early_p_b12: {policy: {policy: window, pos: early, gamma: 11, p: 0.75}, cost_per_step: 1.714}
 none: {policy: {policy: none}, cost_per_step: 1.0}
