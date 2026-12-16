@@ -14,10 +14,10 @@ from 100 to 200 validation prompts and serve to choose settings; the numbers of 
 
 ## Preliminary results (validation prompts)
 
-All policies at the same cost of 50 U-Net evaluations per image, each with its best guidance weight; PickScore predicts human
+All policies at the same cost of 50 U-Net evaluations per image, each with its chosen guidance weight; PickScore predicts human
 preference, differences are paired, with 95 % confidence intervals.
 
-| Policy | Steps | Best weight | PickScore against constant CFG |
+| Policy | Steps | Weight | PickScore against constant CFG |
 |---|---|---|---|
 | constant CFG | 25 | 7.5 | reference (21.76) |
 | early window (first half) | 33 | 11 | −0.08 [−0.19, +0.02] |
@@ -26,6 +26,9 @@ preference, differences are paired, with 95 % confidence intervals.
 | IB-CFG, log β* = 7 | 25 | 14 | −0.51 [−0.69, −0.34] |
 | late window | 33 | 14 | −0.84 [−1.00, −0.68] |
 
+The chosen weight has the highest PickScore among those whose CLIP score is at most 0.5 below constant CFG. No weight of IB-CFG passes this limit, so
+the one with the highest CLIP score is shown; with weight 11 its difference is −0.47 [−0.65, −0.30].
+
 With the weights fixed, 200 prompts for the length of the window and the threshold of IB-CFG: guiding the first 75 % of the steps −0.01 [−0.06, +0.05], our stop rule
 for every image −0.03 [−0.09, +0.03], IB-CFG at its best threshold (log β* = 10, which starts at the first step for most images) −0.15 [−0.25, −0.06].
 
@@ -33,9 +36,11 @@ for every image −0.03 [−0.09, +0.03], IB-CFG at its best threshold (log β* 
 
    ![PickScore and CLIP score of every policy for four guidance weights](docs/figures/gamma.png)
 
-2. **One measured quantity explains the order.** The *guidance shift* S adds up how far guidance moves the image at every step. Against the mean guidance
-   weight the policies lie on different curves; against S the fixed schedules fall on one. IB-CFG lies below it, because it guides some images from
-   the first step and others never.
+2. **One measured quantity explains most of the order.** The *guidance shift* S adds up how far guidance moves the image at every step. Against the mean guidance
+   weight the policies lie on different curves; against S the fixed schedules with weights up to 14 fall close to one (rank correlation with PickScore 0.95 on
+   the 17 runs of the fit). IB-CFG lies below it, because it guides some images from the first step and others never. **Limit:** with weight 20 the middle and
+   late windows score 0.27 and 0.51 below the curve, so a strong push late does not replace guidance at the beginning. The figure was drawn before these two
+   runs; over all 32 runs the rank correlation is 0.78.
 
    ![Scores against the mean weight and against the guidance shift](docs/figures/shift.png)
 
