@@ -9,4 +9,5 @@ runs:
   - {id: test_N29_tw812-72_g11, family: interval, budget: 50, steps: 29, policy: {policy: timestep_window, gamma: 11, t_on: 812, t_off: 72}}
   - {id: test_N28_early_p0.75_g11, family: early_p, budget: 50, steps: 28, policy: {policy: window, pos: early, gamma: 11, p: 0.75}}
   - {id: test_N30_ibon_shift0.1_g11, family: stop, budget: 50, steps: 30, policy: {policy: ib, gamma: 11, log_beta: null, stop: [shift, 0.1]}}
+  - {id: test_N30_ib10_k2_shift0.1_g14, family: ib_cheap, budget: 50, steps: 30, policy: {policy: ib, gamma: 14, log_beta: 10, k: 2, stop: [shift, 0.1]}}
   - {id: test_N25_ib10_g14, family: ib, budget: 50, steps: 25, policy: {policy: ib, gamma: 14, log_beta: 10}}

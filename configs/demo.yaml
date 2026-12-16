@@ -9,6 +9,7 @@ runs:
   - {id: demo_N13_late_g14, family: late, budget: 20, steps: 13, policy: {policy: window, gamma: 14, pos: late, p: 0.5}}
   - {id: demo_N11_tw812-72_g11, family: interval, budget: 20, steps: 11, policy: {policy: timestep_window, gamma: 11, t_on: 812, t_off: 72}}
   - {id: demo_N12_ibon_shift0.1_g11, family: stop, budget: 20, steps: 12, policy: {policy: ib, gamma: 11, log_beta: null, stop: [shift, 0.1]}}
+  - {id: demo_N12_ib10_k2_shift0.1_g14, family: ib_cheap, budget: 20, steps: 12, policy: {policy: ib, gamma: 14, log_beta: 10, k: 2, stop: [shift, 0.1]}}
   - {id: demo_N25_cfg_g7.5, family: cfg, budget: 50, steps: 25, policy: {policy: cfg, gamma: 7.5}}
   - {id: demo_N33_early_g11, family: early, budget: 50, steps: 33, policy: {policy: window, pos: early, gamma: 11, p: 0.5}}
   - {id: demo_N33_middle_g14, family: middle, budget: 50, steps: 33, policy: {policy: window, gamma: 14, pos: middle, p: 0.5}}
@@ -16,4 +17,5 @@ runs:
   - {id: demo_N29_tw812-72_g11, family: interval, budget: 50, steps: 29, policy: {policy: timestep_window, gamma: 11, t_on: 812, t_off: 72}}
   - {id: demo_N28_early_p0.75_g11, family: early_p, budget: 50, steps: 28, policy: {policy: window, pos: early, gamma: 11, p: 0.75}}
   - {id: demo_N30_ibon_shift0.1_g11, family: stop, budget: 50, steps: 30, policy: {policy: ib, gamma: 11, log_beta: null, stop: [shift, 0.1]}}
+  - {id: demo_N30_ib10_k2_shift0.1_g14, family: ib_cheap, budget: 50, steps: 30, policy: {policy: ib, gamma: 14, log_beta: 10, k: 2, stop: [shift, 0.1]}}
   - {id: demo_N25_none, family: none, budget: 25, steps: 25, policy: {policy: none}}

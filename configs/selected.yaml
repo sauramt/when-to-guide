@@ -7,6 +7,7 @@ interval: {policy: {policy: timestep_window, gamma: 11, t_on: 812, t_off: 72}, c
 ib: {policy: {policy: ib, gamma: 14, log_beta: 10}, cost_per_step: 2.0}
 early_p: {policy: {policy: window, pos: early, gamma: 11, p: 0.75}, cost_per_step: 1.75}
 stop: {policy: {policy: ib, gamma: 11, log_beta: null, stop: [shift, 0.1]}, cost_per_step: 1.662}
+ib_cheap: {policy: {policy: ib, gamma: 14, log_beta: 10, k: 2, stop: [shift, 0.1]}, cost_per_step: 1.671}
 cfg_b20: {policy: {policy: cfg, gamma: 7.5}, cost_per_step: 2.0}
 early_p_b20: {policy: {policy: window, pos: early, gamma: 11, p: 0.5}, cost_per_step: 1.538}
 none: {policy: {policy: none}, cost_per_step: 1.0}
