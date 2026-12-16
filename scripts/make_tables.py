@@ -283,6 +283,11 @@ def adaptivity_macros(r):
     return m
 
 
+def distance_macros(name, r, family):
+    """Image distances of scripts/compare_images.py: dist-<B50, B20 or N25>-<family>-<cfg or none>; family seed = other seed."""
+    return {f"dist-{name}-{family.get(run, 'seed')}-{ref}": f"{v['mean']:.2f}" for run, d in r["distance"].items() for ref, v in d.items() if v}
+
+
 def shift_macros(r):
     """Numbers of scripts/guidance_shift.py for the text: shift-<part>-<x>-<score>-<value>, x = S or weight."""
     m = {}
@@ -381,6 +386,10 @@ if __name__ == "__main__":
     adapt = read_json(paths.RESULTS / "adaptivity.json")
     if adapt:
         macros |= adaptivity_macros(adapt)
+    for name in ("B50", "B20", "N25"):                                    # distance of the images to constant CFG and to the unguided images
+        distance = read_json(paths.RESULTS / f"distance_{name}.json")
+        if distance:
+            macros |= distance_macros(name, distance, {s["id"]: s["family"] for s in specs})
     moved = read_json(paths.RESULTS / "guidance_shift.json")
     if moved:
         macros |= shift_macros(moved)

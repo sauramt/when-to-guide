@@ -51,7 +51,7 @@ plt.rcParams.update({
 def save(fig, name):
     """Write a figure as PDF (vector, for LaTeX) and PNG (for slides and the README)."""
     OUT.mkdir(parents=True, exist_ok=True)
-    fig.savefig(OUT / f"{name}.pdf", bbox_inches="tight")
+    fig.savefig(OUT / f"{name}.pdf", bbox_inches="tight", pad_inches=0.02)
     fig.savefig(OUT / f"{name}.png", bbox_inches="tight", dpi=300)
     plt.close(fig)
     print("figure", OUT / f"{name}.pdf")
@@ -85,16 +85,14 @@ def signals():
     fig, ax = plt.subplots(1, 3, figsize=(WIDTH, 1.95), constrained_layout=True)
     # (a) D along the unguided trajectory, with the thresholds exp(-log beta*)
     band(ax[0], x, r["signals"]["none"]["D"], violet, 1e3)
-    for lb in (6, 7):
-        y = 1e3 * np.exp(-lb)
-        ax[0].axhline(y, color=SOFT, lw=1, dashes=(6, 4))
-        ax[0].annotate(f"log \u03b2* = {lb}", (N - 0.6, y), xytext=(0, 2), textcoords="offset points", fontsize=6.5, color=INK,
-                       ha="right", va="bottom", bbox={"fc": "white", "ec": "none", "alpha": 0.75, "pad": 0.5})
-    ax[0].axhline(0, color=AXIS, lw=0.8)
+    for lb, dash in ((7, (6, 3)), (10, (1.5, 1.5))):                      # the two thresholds of the report: 7 waits, 10 is the one used for SD3
+        ax[0].axhline(1e3 * np.exp(-lb), color=SOFT, lw=1.1, dashes=dash, label=f"log \u03b2* = {lb}")
+    ax[0].set_ylim(-3, 11)                                                # room for the legend above the bands
+    ax[0].legend(loc="upper right", handlelength=2.2)
     ax[0].set(title="(a) guidance gain D", xlabel="sampling step (0 = pure noise)", ylabel="D (\u00d710\u207b\u00b3)")
     # (b) switch-on step for the same thresholds; the last group counts the prompts that are never guided
     width = 0.42
-    for m, (lb, alpha) in enumerate((("6", 1.0), ("7", 0.45))):
+    for m, (lb, alpha) in enumerate((("7", 1.0), ("10", 0.45))):
         h = np.array(r["onset"][lb]["hist"]) / r["n_images"]
         ax[1].bar(np.r_[x, N + 1.5] + (m - 0.5) * width, 100 * h, width * 0.92, color=violet, alpha=alpha, label=f"log \u03b2* = {lb}")
     ax[1].set_xticks([0, 5, 10, 15, 20, N + 1.5], ["0", "5", "10", "15", "20", "never"])
@@ -329,9 +327,10 @@ def schedules(budget=50, families=("cfg", "early", "middle", "late", "interval",
 # ----------------------------------------------------------------------------------------------
 # Example images, copied from the runs by scripts/export_images.py
 # ----------------------------------------------------------------------------------------------
-def examples(prompts=(205, 210, 216, 219), families=("cfg", "early", "middle", "late", "interval", "ib_cheap"), budget=50, name="examples"):
-    """One row per prompt, one column per policy at the same budget; same initial noise in every row. The prompts were
-    chosen by their text before any test image existed (scripts/export_images.py). Unguided images: 25 steps."""
+def examples(prompts=(210, 216), families=("cfg", "early", "middle", "late", "interval", "ib_late"), budget=50, name="examples"):
+    """One row per prompt, one column per policy at the same budget; same initial noise in every row. The report shows two of
+    the four prompts that were chosen by their text before any test image existed (scripts/export_images.py), the figure
+    examples_all shows the four. Unguided images: 25 steps."""
     from PIL import Image
     specs = {s["family"]: s for s in load_block(paths.CONFIGS / "test_main.yaml") if s["budget"] == (25 if s["family"] == "none" else budget)}
     specs = {f: specs[f] for f in families if f in specs and (paths.RESULTS / "examples" / specs[f]["id"]).exists()}
@@ -346,11 +345,16 @@ def examples(prompts=(205, 210, 216, 219), families=("cfg", "early", "middle", "
             a = ax[m, k]
             a.imshow(Image.open(paths.RESULTS / "examples" / s["id"] / f"{j:05d}.jpg").resize((384, 384), Image.LANCZOS))
             a.set_axis_off()
-            if m == 0:
+            if m == 0:                                                    # names of the policies above the prompt of the first row
                 name_of = {"none": "no guidance", "ib_late": "IB-CFG"}.get(f, FAMILY.get(f, (f,))[0])
-                a.set_title(name_of.replace(", reduced cost (ours)", ", ours"), fontsize=7, loc="center", pad=3)
-        ax[m, 0].text(0, 1.02 if m else 1.16, text[j], transform=ax[m, 0].transAxes, fontsize=6.5, color=SOFT, va="bottom")
+                a.set_title(name_of.replace(", reduced cost (ours)", ", ours"), fontsize=7, loc="center", pad=13)
+        ax[m, 0].text(0, 1.02, text[j], transform=ax[m, 0].transAxes, fontsize=6.5, color=SOFT, va="bottom")
     save(fig, name)
+
+
+def examples_all():
+    """All four prompts of the comparison, for the slides and for checking that the report does not show special cases."""
+    examples((205, 210, 216, 219), name="examples_all")
 
 
 def late_examples():
@@ -363,7 +367,7 @@ def late_examples():
 FIGURES = {"signals": (signals, ["replay.json"]), "cosine": (cosine, ["replay.json"]), "gamma": (gamma, ["selection.json"]),
            "shift": (shift, ["guidance_shift.json"]), "adaptivity": (adaptivity, ["adaptivity.json"]),
            "schedules": (schedules, ["test_main.yaml"]), "frontier": (frontier, ["test_main.yaml"]), "budgets": (budgets, ["test_main.yaml"]),
-           "tradeoff": (tradeoff, ["test_tradeoff.yaml"]), "examples": (examples, ["test_main.yaml"]),
+           "tradeoff": (tradeoff, ["test_tradeoff.yaml"]), "examples": (examples, ["test_main.yaml"]), "examples_all": (examples_all, ["test_main.yaml"]),
            "late_examples": (late_examples, ["test_main.yaml"])}      # name -> (function, inputs)
 
 if __name__ == "__main__":

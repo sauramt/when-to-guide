@@ -22,8 +22,12 @@ report will come from 1,000 test prompts.
 | middle window | 33 | 14 | −0.32 [−0.38, −0.25] | 3.50 |
 | late window | 33 | 14 | −0.71 [−0.78, −0.63] | 6.48 |
 
-The order is the one of the validation prompts. At equal compute none of these policies beats constant CFG with fewer steps; the early window comes closest in
-PickScore, while the interval keeps the images as close to real photos as constant CFG does.
+IB-CFG with log β* = 7 (weight 14) loses 0.39 [0.32, 0.46]. The order is the one of the validation prompts. At this budget none of the policies beats constant CFG
+with fewer steps; the early window comes closest in PickScore, while the interval keeps the images as close to real photos as constant CFG does.
+
+**With 20 evaluations per image the picture changes,** because every additional step is worth more: the early window with 13 steps is level with constant CFG with 10 steps
+in PickScore (+0.04 [−0.01, +0.08]) and better in HPSv2.1 (+0.54 [+0.38, +0.71]), but worse in CLIP score (−0.33) and KID (+1.34). The middle and the late window lose
+at this budget as well (−0.25 and −0.54). The two preference models disagree about the size of the gain, so a blind test with people is on its way.
 
 ## Results on the validation prompts
 

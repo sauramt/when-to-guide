@@ -23,6 +23,11 @@
 \usepackage[unicode,hidelinks]{hyperref}
 \usepackage{bookmark}
 \setlist{itemsep=1pt, topsep=1pt, leftmargin=1.6em}
+\setlength{\textfloatsep}{11pt plus 2pt minus 3pt}             % less white space around figures and tables
+\setlength{\floatsep}{9pt plus 2pt minus 2pt}
+\renewcommand{\topfraction}{0.9}                             % a page may consist mostly of figures, so none of them waits for the end
+\renewcommand{\textfraction}{0.08}
+\renewcommand{\floatpagefraction}{0.85}
 \setlength{\bibsep}{1pt plus 0.5pt}
 \renewcommand{\bibfont}{\small}                              % 9 pt, allowed by the conference style
 \renewcommand{\bibsection}{\section{References}}             % numbered: the course format asks for a section 6
@@ -147,7 +152,7 @@ In expectation the gain is the mean squared difference of the two predictions. F
 
 IB-CFG pays for $\varnothing$ at every step, also while it waits. We remove this waste in three ways. \textbf{Probing:} before the switch-on, $\varnothing$ is evaluated only at every $k$-th step; once guidance is on, both predictions are needed anyway. \textbf{Stopping:} guidance ends at a step $e$, either at a fixed timestep or when it no longer moves the image much: after the first step whose displacement $|\sigma_{i+1} - \sigma_i| \sqrt{G_i}$ is below a fraction $r$ of the largest one so far. Both rules are free because they use only predictions that exist. \textbf{Calibration:} the median switch-on step on validation prompts and a fixed stop define one window for all images, which needs no probing at all. The stop rule also works without IB-CFG, with guidance from the first step (\emph{shift stop}); the length of the early window then adapts to the image.
 
-All policies run in the same sampling loop. The batch of a step holds all conditional inputs and only those unconditional inputs that some image needs, so adaptive policies save real time also within a batch. To compare policies at equal computation we fix a budget $B$ of U-Net evaluations per image and give every policy the number of steps it can afford: for $B = 50$, constant CFG takes 25 steps, a half window 33 and the published interval 29. For an adaptive policy, $N$ follows from its mean cost per step on validation prompts.
+All policies run in the same sampling loop. The batch of a step holds all conditional inputs and only those unconditional inputs that some image needs, so adaptive policies save real time also within a batch. To compare policies at equal computation we fix a budget $B$ of U-Net evaluations per image and give every policy the number of steps it can afford: for $B = 50$, constant CFG takes 25 steps, a half window 33 and the published interval 29. For an adaptive policy, $N$ follows from its mean cost on validation prompts, measured for several $N$ because a stop rule guides a larger share of the steps when there are few of them.
 
 % =====================================================================
 \section{Experiments}
@@ -165,7 +170,16 @@ All policies run in the same sampling loop. The batch of a step holds all condit
 \subsection{Where guidance matters (RQ1)}
 \label{sec:rq1}
 
-\textbf{Equal computation.} With 50 evaluations per image, no window beats constant CFG (Table~\ref{tab:main}). A half window loses more PickScore the later it lies: $\num{main-early-dpick}$ for the early, $\num{main-middle-dpick}$ for the middle and $\num{main-late-dpick}$ for the late window. PickScore is trained as the logit of a choice between two images; these differences mean that it expects \num{main-early-share}\,\%, \num{main-middle-share}\,\% and \num{main-late-share}\,\% of viewers to choose the image of the window over that of constant CFG. The published interval, which leaves out the first steps, lies between the early and the middle window ($\num{main-interval-dpick}$). HPSv2.1 gives the same order but sees no difference between the early window and constant CFG. Figure~\ref{fig:examples} shows the reason: the first steps fix the layout of the image, and a late window can no longer change it. \todo{KID, after the sweep on the test prompts; decomposition}
+\textbf{Equal computation.} With 50 evaluations per image, no window beats constant CFG (Table~\ref{tab:main}). A half window loses more PickScore the later it lies: $\num{main-early-dpick}$ for the early, $\num{main-middle-dpick}$ for the middle and $\num{main-late-dpick}$ for the late window. PickScore is trained as the logit of a choice between two images; these differences mean that it expects \num{main-early-share}\,\%, \num{main-middle-share}\,\% and \num{main-late-share}\,\% of viewers to choose the image of the window over that of constant CFG. The published interval, which leaves out the first steps, lies between the early and the middle window ($\num{main-interval-dpick}$). HPSv2.1 gives the same order but sees no difference between the early window and constant CFG.
+
+Figure~\ref{fig:examples} shows what happens. The early window produces nearly the same picture as constant CFG (LPIPS distance \num{dist-B50-early-cfg}). The policies that leave out the first steps keep the layout that the unguided start has fixed (\num{dist-B50-interval-cfg} for the interval, \num{dist-B50-middle-cfg} for the middle and \num{dist-B50-late-cfg} for the late window); guidance then only sharpens what is there, and the later it comes the duller and more cluttered the image remains. \todo{distance to the unguided images; KID, after the sweep on the test prompts; decomposition}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\linewidth]{figures/examples.pdf}
+\caption{Two of four prompts that were chosen by their text before any test image existed; 50 evaluations per image, same initial noise in a row. IB-CFG ($\log\beta^* = 7$) never switches guidance on for the first prompt and switches it on at step 4 of 25 for the second.}
+\label{fig:examples}
+\end{figure}
 
 \testtable{main}{Results with 50 U-Net evaluations per image on \num{main-cfg-n} test prompts. Arrows mark significant differences to constant CFG ($\uparrow$ better, $\downarrow$ worse). KID in units of $10^{-3}$.}
 
@@ -201,8 +215,13 @@ The other validation runs were scored after the curve had been fitted, and they 
 \todo{results}
 
 \subsection{Other budgets and another sampler (RQ4)}
+\label{sec:budgets}
 
-\todo{results}
+\textbf{Fewer evaluations.} With 20 evaluations constant CFG has only \num{frontier20-cfg-N} steps, and every extra step is worth more than at $B = 50$. The early window with its \num{frontier20-early-N} steps now reaches the PickScore of constant CFG ($\num{frontier20-early-dpick}$, \num{frontier20-early-dpick-ci}) and a higher HPSv2.1 ($\num{frontier20-early-dhps}$, \num{frontier20-early-dhps-ci}). It pays with a lower CLIP score ($\num{frontier20-early-dclip}$) and a larger distance to real images (KID $\num{frontier20-early-dkid}$). The middle and the late window lose at this budget too ($\num{frontier20-middle-dpick}$ and $\num{frontier20-late-dpick}$ in PickScore). \todo{figure budgets; B = 12 and 38; adaptive policies; 1,000 prompts}
+
+\todo{DPM-Solver++}
+
+\todo{blind test with people}
 
 \subsection{Demo}
 
