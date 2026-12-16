@@ -6,11 +6,13 @@ Every pair shows the same prompt and the same initial noise, once with constant 
 same number of U-Net evaluations.
 
 Design
-    pairs     POOL prompts per comparison, drawn at random from the test prompts and not chosen by looking at images. Every
-              person sees SHOWN of them per comparison, in random order and with random sides. The page never names a policy.
+    pairs     POOL prompts per comparison, drawn at random from the first PROMPTS test prompts and not chosen by looking at the
+              quality of the images. Every person sees SHOWN of them per comparison, in random order and with random sides. The
+              page never names a policy. A prompt whose images should not be shown to volunteers is listed in UNSUITABLE.
     checks    CHECKS pairs have an obvious answer (one image belongs to another prompt); they show who clicked at random.
     votes     At the end the page shows a code of about 80 characters that contains all votes. People copy it into a chat
-              message, so the page needs no server and works on a phone. Nothing about the person or the device is recorded.
+              message, so the page needs no server and works on a phone. It records the votes and the median time per pair, and
+              nothing about the person or the device.
     analysis  scripts/blind_votes.py reads the codes.
 
 Usage
@@ -39,6 +41,8 @@ from wtg.data import load_block                                  # noqa: E402
 COMPARISONS = ((50, "early"), (50, "late"), (50, "ib_late"))
 POOL, SHOWN, CHECKS = 40, 16, 3                                           # prompts per comparison, of which one person sees SHOWN; checks
 SIZE, QUALITY, SEED = 448, 86, 8                                          # pixels and JPEG quality; seed of the choice of prompts
+PROMPTS = 500                                                             # draw from these only, so that the page does not change when more images exist
+UNSUITABLE = ()                                                           # prompt numbers j that are skipped
 
 PAGE = """<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
@@ -64,7 +68,7 @@ PAGE = """<!doctype html>
 <main id="intro">
   <h1>Which image is better?</h1>
   <p>You will see <b id="total"></b> pairs of images that a computer made from a short text. For every pair, choose the image you would keep for this text. If you see no real difference, say so.</p>
-  <p>It takes about 5 minutes, and you can stop at any time. Only your choices are recorded: no name and nothing about you or your device.</p>
+  <p>It takes about 5 minutes, and you can stop at any time. Only your choices and your typical time per pair are recorded: no name and nothing about you or your device.</p>
   <p><button class="go" id="start">Start</button></p>
 </main>
 <main id="vote" hidden>
@@ -77,7 +81,7 @@ PAGE = """<!doctype html>
 </main>
 <main id="done" hidden>
   <h1>Thank you</h1>
-  <p>Please send this code to the person who gave you the test. It contains your <b id="count"></b> choices and nothing else.</p>
+  <p>Please send this code to the person who gave you the test. It contains your <b id="count"></b> choices and your typical time per pair, nothing else.</p>
   <p><textarea id="code" rows="4" readonly aria-label="your code"></textarea></p>
   <p class="both"><button class="go" id="copy">Copy the code</button><button id="again">Start again for another person</button></p>
 </main>
@@ -143,12 +147,12 @@ def small(path):
 def choose_pairs():
     """The pairs of the page: (entry for results/blind_test.json, prompt, file of constant CFG, file of the other policy)."""
     runs = {(r["budget"], r["family"]): r["id"] for r in load_block(paths.CONFIGS / "test_main.yaml")}
-    text = {r["j"]: r["prompt"] for r in data.load("test")}
+    text = {r["j"]: r["prompt"] for r in data.load("test", PROMPTS)}
     image = lambda budget, family, j: paths.RUNS / runs[budget, family] / f"{j:05d}_s0.png"
     ready = sorted(j for j in text if all(image(b, f, j).exists() for b, g in COMPARISONS for f in ("cfg", g)))
     need = POOL * len(COMPARISONS) + 2 * CHECKS
-    assert len(ready) >= need, f"only {len(ready)} prompts have all images, {need} are needed"
-    drawn = iter(np.random.default_rng(SEED).choice(ready, size=need, replace=False).tolist())             # every prompt is used once
+    assert len(ready) >= need + len(UNSUITABLE), f"only {len(ready)} prompts have all images, {need} are needed"
+    drawn = iter([j for j in np.random.default_rng(SEED).permutation(ready).tolist() if j not in UNSUITABLE])   # every prompt is used once
     pairs = [({"budget": b, "family": f, "j": j}, text[j], image(b, "cfg", j), image(b, f, j))
              for b, f in COMPARISONS for j in (next(drawn) for _ in range(POOL))]
     for _ in range(CHECKS):                                               # check: the second image belongs to another prompt
