@@ -77,32 +77,51 @@ def band(a, x, q, colour, scale=1.0, label=None):
     a.plot(x, scale * np.array(q["q50"]), color=colour, label=label)
 
 
+def panel_gain(a, r, title):
+    """D of IB-CFG along the unguided trajectory, with two thresholds exp(-log beta*)."""
+    band(a, np.arange(r["steps"]), r["signals"]["none"]["D"], FAMILY["ib"][1], 1e3)
+    for lb, dash in ((7, (6, 3)), (10, (1.5, 1.5))):                      # the two thresholds of the report: 7 waits, 10 is the one used for SD3
+        a.axhline(1e3 * np.exp(-lb), color=SOFT, lw=1.1, dashes=dash, label=f"log \u03b2* = {lb}")
+    a.set_ylim(-3, 11)                                                    # room for the legend above the bands
+    a.legend(loc="upper right", handlelength=2.2)
+    a.set(title=title, xlabel="sampling step (0 = pure noise)", ylabel="D (\u00d710\u207b\u00b3)")
+
+
+def panel_onset(a, r, title):
+    """Switch-on step for the same thresholds; the last group counts the prompts that are never guided."""
+    N, width = r["steps"], 0.42
+    for m, (lb, alpha) in enumerate((("7", 1.0), ("10", 0.45))):
+        h = np.array(r["onset"][lb]["hist"]) / r["n_images"]
+        a.bar(np.r_[np.arange(N), N + 1.5] + (m - 0.5) * width, 100 * h, width * 0.92, color=FAMILY["ib"][1], alpha=alpha, label=f"log \u03b2* = {lb}")
+    a.set_xticks([0, 5, 10, 15, 20, N + 1.5], ["0", "5", "10", "15", "20", "never"])
+    a.legend(loc="upper center")
+    a.set(title=title, xlabel="sampling step", ylabel="share of prompts (%)")
+
+
+def panel_step_shift(a, r, title, ylabel="|\u0394\u03c3| \u221aG (\u00d710\u207b\u00b3)"):
+    """Direct displacement of the image by guidance at every step, on the constantly guided trajectory."""
+    band(a, np.arange(r["steps"]), r["displacement"]["cfg"], FAMILY["cfg"][1], 1e3)
+    a.set(title=title, xlabel="sampling step", ylabel=ylabel)
+    a.set_ylim(0)
+
+
 def signals():
     """Guidance gain D of IB-CFG, its switch-on step, and how far guidance moves the image at every step."""
     r = load("replay.json")
-    N, violet = r["steps"], FAMILY["ib"][1]
-    x = np.arange(N)
     fig, ax = plt.subplots(1, 3, figsize=(WIDTH, 1.95), constrained_layout=True)
-    # (a) D along the unguided trajectory, with the thresholds exp(-log beta*)
-    band(ax[0], x, r["signals"]["none"]["D"], violet, 1e3)
-    for lb, dash in ((7, (6, 3)), (10, (1.5, 1.5))):                      # the two thresholds of the report: 7 waits, 10 is the one used for SD3
-        ax[0].axhline(1e3 * np.exp(-lb), color=SOFT, lw=1.1, dashes=dash, label=f"log \u03b2* = {lb}")
-    ax[0].set_ylim(-3, 11)                                                # room for the legend above the bands
-    ax[0].legend(loc="upper right", handlelength=2.2)
-    ax[0].set(title="(a) guidance gain D", xlabel="sampling step (0 = pure noise)", ylabel="D (\u00d710\u207b\u00b3)")
-    # (b) switch-on step for the same thresholds; the last group counts the prompts that are never guided
-    width = 0.42
-    for m, (lb, alpha) in enumerate((("7", 1.0), ("10", 0.45))):
-        h = np.array(r["onset"][lb]["hist"]) / r["n_images"]
-        ax[1].bar(np.r_[x, N + 1.5] + (m - 0.5) * width, 100 * h, width * 0.92, color=violet, alpha=alpha, label=f"log \u03b2* = {lb}")
-    ax[1].set_xticks([0, 5, 10, 15, 20, N + 1.5], ["0", "5", "10", "15", "20", "never"])
-    ax[1].legend(loc="upper center")
-    ax[1].set(title="(b) switch-on step of IB-CFG", xlabel="sampling step", ylabel="share of prompts (%)")
-    # (c) direct displacement of the image by guidance, on the constantly guided trajectory
-    band(ax[2], x, r["displacement"]["cfg"], FAMILY["cfg"][1], 1e3)
-    ax[2].set(title="(c) shift caused by guidance", xlabel="sampling step", ylabel="|\u0394\u03c3| \u221aG (\u00d710\u207b\u00b3)")
-    ax[2].set_ylim(0)
+    panel_gain(ax[0], r, "(a) guidance gain D")
+    panel_onset(ax[1], r, "(b) switch-on step of IB-CFG")
+    panel_step_shift(ax[2], r, "(c) shift caused by guidance")
     save(fig, "signals")
+
+
+def slide_rule():
+    """For the slides: the statistic of IB-CFG and the step at which it starts guidance."""
+    r = load("replay.json")
+    fig, ax = plt.subplots(1, 2, figsize=(WIDTH, 2.3), constrained_layout=True)
+    panel_gain(ax[0], r, "guidance gain D of 200 images")
+    panel_onset(ax[1], r, "step at which guidance starts")
+    save(fig, "slide_rule")
 
 
 def cosine():
@@ -204,31 +223,51 @@ def budgets(n=500):
 # ----------------------------------------------------------------------------------------------
 # One quantity that explains the scores of all schedules: the guidance shift
 # ----------------------------------------------------------------------------------------------
-def shift(part="val"):
-    """Scores of all runs against their mean guidance weight and against their guidance shift (scripts/guidance_shift.py)."""
-    r = load("guidance_shift.json")[part]
-    panels = (("mean_weight", "pick", "(a) mean weight", "mean of γ − 1 over the steps", "PickScore"),
-              ("shift", "pick", "(b) guidance shift", "guidance shift S", "PickScore"),
-              ("shift", "hps", "(c) guidance shift", "guidance shift S", "HPSv2.1"))
-    fig, ax = plt.subplots(1, 3, figsize=(WIDTH, 2.25), constrained_layout=True)
-    for a, (x, y, title, xlabel, ylabel) in zip(ax, panels):
-        fit = r[f"{x}:{y}"]
-        grid = np.linspace(0, max(p[x] for p in r["runs"]) * 1.03, 200)
-        a.plot(grid, fit["low"] + fit["gain"] * (1 - np.exp(-grid / fit["scale"])), color=AXIS, lw=2.2, zorder=1)
-        for m, p in enumerate(r["runs"]):
-            label, colour, marker = {**FAMILY, "none": ("no guidance", SOFT, "o")}.get(p["family"], (p["family"], INK, "."))
-            seen = m < r["n_fitted"]                                      # open markers: scored after the curve was fitted
-            a.plot(p[x], p[y], ls="none", marker=marker, ms=marker_size(marker), color=colour, mfc=colour if seen else "white",
-                   mec="white" if seen else colour, mew=0.8 if seen else 1.3, label=label, zorder=3)
-        rho = [f"{fit[k]:.3f}" for k in ("spearman_fitted", "spearman")]  # of the runs of the fit, and of all runs
-        words = f"rank correlation\nfilled {rho[0]}, all {rho[1]}" if r["n_fitted"] < len(r["runs"]) else f"rank correlation {rho[1]}"
-        a.text(0.97, 0.05, words, transform=a.transAxes, ha="right", fontsize=6.5, color=INK, linespacing=1.25)
-        a.set(title=title, xlabel=xlabel, ylabel=ylabel)
-    shown = {p["family"] for p in r["runs"]}                              # one filled marker per family in the legend
+def cloud(a, r, x, y, title, xlabel, ylabel):
+    """All runs of the weight sweep: mean score y against x (mean_weight or shift), with the saturating curve fitted to the filled markers."""
+    fit = r[f"{x}:{y}"]
+    grid = np.linspace(0, max(p[x] for p in r["runs"]) * 1.03, 200)
+    a.plot(grid, fit["low"] + fit["gain"] * (1 - np.exp(-grid / fit["scale"])), color=AXIS, lw=2.2, zorder=1)
+    for m, p in enumerate(r["runs"]):
+        label, colour, marker = {**FAMILY, "none": ("no guidance", SOFT, "o")}.get(p["family"], (p["family"], INK, "."))
+        seen = m < r["n_fitted"]                                          # open markers: scored after the curve was fitted
+        a.plot(p[x], p[y], ls="none", marker=marker, ms=marker_size(marker), color=colour, mfc=colour if seen else "white",
+               mec="white" if seen else colour, mew=0.8 if seen else 1.3, label=label, zorder=3)
+    rho = [f"{fit[k]:.3f}" for k in ("spearman_fitted", "spearman")]      # of the runs of the fit, and of all runs
+    words = f"rank correlation\nfilled {rho[0]}, all {rho[1]}" if r["n_fitted"] < len(r["runs"]) else f"rank correlation {rho[1]}"
+    a.text(0.97, 0.05, words, transform=a.transAxes, ha="right", fontsize=6.5, color=INK, linespacing=1.25)
+    a.set(title=title, xlabel=xlabel, ylabel=ylabel)
+
+
+def family_legend(fig, r):
+    """One filled marker per family of the runs in r, below the panels."""
+    shown = {p["family"] for p in r["runs"]}
     names = {f: v for f, v in {"none": ("no guidance", SOFT, "o"), **FAMILY}.items() if f in shown}
     keys = [plt.Line2D([], [], ls="none", marker=m, ms=marker_size(m), color=c, mec="white", mew=0.8) for _, c, m in names.values()]
     fig.legend(keys, [v[0] for v in names.values()], loc="outside lower center", ncols=4, columnspacing=1.4, handletextpad=0.2)
+
+
+def shift(part="val"):
+    """Scores of all runs against their mean guidance weight and against their guidance shift (scripts/guidance_shift.py)."""
+    r = load("guidance_shift.json")[part]
+    fig, ax = plt.subplots(1, 3, figsize=(WIDTH, 2.25), constrained_layout=True)
+    cloud(ax[0], r, "mean_weight", "pick", "(a) mean weight", "mean of γ − 1 over the steps", "PickScore")
+    cloud(ax[1], r, "shift", "pick", "(b) guidance shift", "guidance shift S", "PickScore")
+    cloud(ax[2], r, "shift", "hps", "(c) guidance shift", "guidance shift S", "HPSv2.1")
+    family_legend(fig, r)
     save(fig, "shift" if part == "val" else f"shift_{part}")
+
+
+def slide_shift():
+    """For the slides: how far guidance moves the image at every step, and the scores against the mean weight and the total shift."""
+    r = load("guidance_shift.json")["val"]
+    fig, ax = plt.subplots(1, 3, figsize=(WIDTH, 2.35), constrained_layout=True)
+    panel_step_shift(ax[0], load("replay.json"), "shift per step", "shift caused by guidance")
+    ax[0].set_yticklabels([])                                             # the size of a step relative to the others is what matters here
+    cloud(ax[1], r, "mean_weight", "pick", "score by average weight", "mean of γ − 1 over the steps", "PickScore")
+    cloud(ax[2], r, "shift", "pick", "score by total shift", "guidance shift S", "PickScore")
+    family_legend(fig, r)
+    save(fig, "slide_shift")
 
 
 # ----------------------------------------------------------------------------------------------
@@ -368,7 +407,8 @@ FIGURES = {"signals": (signals, ["replay.json"]), "cosine": (cosine, ["replay.js
            "shift": (shift, ["guidance_shift.json"]), "adaptivity": (adaptivity, ["adaptivity.json"]),
            "schedules": (schedules, ["test_main.yaml"]), "frontier": (frontier, ["test_main.yaml"]), "budgets": (budgets, ["test_main.yaml"]),
            "tradeoff": (tradeoff, ["test_tradeoff.yaml"]), "examples": (examples, ["test_main.yaml"]), "examples_all": (examples_all, ["test_main.yaml"]),
-           "late_examples": (late_examples, ["test_main.yaml"])}      # name -> (function, inputs)
+           "late_examples": (late_examples, ["test_main.yaml"]), "slide_rule": (slide_rule, ["replay.json"]),
+           "slide_shift": (slide_shift, ["guidance_shift.json"])}        # name -> (function, inputs)
 
 if __name__ == "__main__":
     for name in sys.argv[1:] or FIGURES:
