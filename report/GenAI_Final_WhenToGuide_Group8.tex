@@ -217,7 +217,7 @@ The other validation runs were scored after the curve had been fitted, and they 
 \subsection{Other budgets and another sampler (RQ4)}
 \label{sec:budgets}
 
-\textbf{Fewer evaluations.} With 20 evaluations constant CFG has only \num{frontier20-cfg-N} steps, and every extra step is worth more than at $B = 50$. The early window with its \num{frontier20-early-N} steps now reaches the PickScore of constant CFG ($\num{frontier20-early-dpick}$, \num{frontier20-early-dpick-ci}) and a higher HPSv2.1 ($\num{frontier20-early-dhps}$, \num{frontier20-early-dhps-ci}). It pays with a lower CLIP score ($\num{frontier20-early-dclip}$) and a larger distance to real images (KID $\num{frontier20-early-dkid}$). The middle and the late window lose at this budget too ($\num{frontier20-middle-dpick}$ and $\num{frontier20-late-dpick}$ in PickScore). \todo{figure budgets; B = 12 and 38; adaptive policies; 1,000 prompts}
+\textbf{Fewer evaluations.} With 20 evaluations constant CFG has only \num{frontier20-cfg-N} steps, and every extra step is worth more than at $B = 50$. The early window with its \num{frontier20-early-N} steps now reaches the PickScore of constant CFG ($\num{frontier20-early-dpick}$, \num{frontier20-early-dpick-ci}). \todo{HPSv2.1 is higher ($\num{frontier20-early-dhps}$), but it also grows with the weight: compare with constant CFG at $\gamma = 11$} It pays with a lower CLIP score ($\num{frontier20-early-dclip}$) and a larger distance to real images (KID $\num{frontier20-early-dkid}$). The middle and the late window lose at this budget too ($\num{frontier20-middle-dpick}$ and $\num{frontier20-late-dpick}$ in PickScore). \todo{figure budgets; B = 12 and 38; adaptive policies; 1,000 prompts}
 
 \todo{DPM-Solver++}
 

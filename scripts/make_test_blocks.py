@@ -19,6 +19,7 @@ Output
     configs/test_dpm.yaml       every policy at B = 20 with DPM-Solver++(2M)
     configs/test_schedules.yaml linear and cosine weight schedules at B = 50
     configs/test_small.yaml     constant CFG and the early windows at B = 12, with both samplers
+    configs/test_weights.yaml   constant CFG and the early window with the same guidance weight, at every budget
     configs/test_saving.yaml    25 steps with the usual weight, guidance only in the first 25, 50 or 75 % of the steps: what is saved
     configs/test_diversity.yaml three more seeds for the first 100 test prompts at B = 50
     configs/timing.yaml         policies to time on an idle GPU (scripts/benchmark.py)
@@ -197,6 +198,21 @@ if __name__ == "__main__":
         rows += [run("cfg", 2 * N, N, setting["cfg_b12"]) for N in sorted({r["steps"] for r in rows if r["family"] != "cfg"})]
         write("test_small.yaml", ["A very small budget of 12 U-Net evaluations per image, where additional steps are worth most. DDIM and DPM-Solver++(2M)."],
               {"split": "test", "n": 500, "scheduler": "ddim"}, rows + [at(f, 12, scheduler="dpm") for f in tiny])
+    # HPSv2.1 grows with the guidance weight over the whole tested range, and the early window has a larger weight than constant CFG. To
+    # separate the window from the weight, constant CFG also gets the weight of the window, and the window the one of constant CFG.
+    crossed = []
+    for b, sampler in ((50, "ddim"), (38, "ddim"), (20, "ddim"), (12, "ddim"), (20, "dpm")):
+        if key("cfg", b) == "cfg" and b == 12:                            # the small budget has not been tuned yet
+            continue
+        extra = {"scheduler": sampler} if sampler != "ddim" else {}
+        policy = {f: setting[key(f, b)] for f in ("cfg", "early")}
+        for f, g in (("cfg", policy["early"]["gamma"]), ("early", setting["cfg"]["gamma"])):
+            if g != policy[f]["gamma"] and not (f == "early" and sampler == "dpm"):
+                new = {**policy[f], "gamma": g}
+                crossed.append(run({"cfg": "cfg_strong", "early": "early_weak"}[f], b, fixed_steps(new, b, sampler), new, **extra))
+    write("test_weights.yaml", ["Is an early window better because of its extra steps or because of its larger weight? Constant CFG with the weight of",
+                                "the window (cfg_strong) and the window with the weight of constant CFG (early_weak), at every budget."],
+          {"split": "test", "n": 500, "scheduler": "ddim"}, crossed)
     usual = setting["cfg"]["gamma"]
     shares = [{"policy": "window", "pos": "early", "gamma": usual, "p": p} for p in (0.25, 0.5, 0.75)]
     write("test_saving.yaml", ["What a user saves by dropping guidance at the end and changing nothing else: 25 steps with the weight of constant CFG."],

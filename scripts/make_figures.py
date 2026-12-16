@@ -29,6 +29,7 @@ INK, SOFT, GRID, AXIS = "#191919", "#666666", "#e7e7e7", "#c2c2c2"          # te
 # family -> (label, colour, marker)
 FAMILY = {
     "cfg": ("constant CFG", "#257de0", "o"),
+    "cfg_strong": ("constant CFG, weight 11", "#257de0", "o"),            # the weight of the early window; open marker, dashed
     "early": ("early window", "#f47230", "s"),
     "middle": ("middle window", "#00b894", "D"),
     "late": ("late window", "#f2a600", "^"),
@@ -145,7 +146,7 @@ def cosine():
 def gamma():
     """PickScore and CLIP score against the guidance weight; the chosen weight of every family is ringed."""
     r = load("selection.json")
-    source = {f: "ib_gamma" if f == "ib" else f for f in FAMILY if f not in ("ib_cheap", "stop")}      # the IB sweep has its own entry
+    source = {f: "ib_gamma" if f == "ib" else f for f in FAMILY if f not in ("ib_cheap", "stop", "cfg_strong")}      # the IB sweep has its own entry
     fams = [f for f in source if source[f] in r]
     fig, ax = plt.subplots(1, 2, figsize=(WIDTH, 2.5), constrained_layout=True)
     for f in fams:
@@ -199,11 +200,11 @@ def frontier(n=500):
 
 def budgets(n=500):
     """Difference of every policy to constant CFG with the same budget, with 95 % intervals. Up is better in all panels."""
-    specs = [s for b in ("test_small.yaml", "test_main.yaml") if (paths.CONFIGS / b).exists() for s in load_block(paths.CONFIGS / b)
+    specs = [s for b in ("test_small.yaml", "test_main.yaml", "test_weights.yaml") if (paths.CONFIGS / b).exists() for s in load_block(paths.CONFIGS / b)
              if (paths.RESULTS / s["id"] / "metrics.json").exists() and s.get("scheduler", "ddim") == "ddim" and s["family"] != "none"]
     runs = {(s["family"], s["budget"]): Run(s, n) for s in specs}
     levels = sorted({b for f, b in runs if f == "cfg"})
-    shown = [f for f in ("early", "stop", "ib_cheap", "interval", "middle", "late") if sum((f, b) in runs for b in levels) > 1]
+    shown = [f for f in ("cfg_strong", "early", "stop", "ib_cheap", "interval", "middle", "late") if sum((f, b) in runs for b in levels) > 1]
     fig, ax = plt.subplots(1, 3, figsize=(WIDTH, 2.3), constrained_layout=True)
     for a, (key, title) in zip(ax, (("pick", "(a) \u0394 PickScore"), ("hps", "(b) \u0394 HPSv2.1"), ("kid", "(c) \u0394 KID, axis inverted"))):
         a.axhline(0, color=FAMILY["cfg"][1], lw=1.5, zorder=1, label="constant CFG")
@@ -211,7 +212,9 @@ def budgets(n=500):
             label, colour, marker = FAMILY[f]
             at = [(m + 0.09 * (k - (len(shown) - 1) / 2), runs[f, b].versus(runs["cfg", b])[key]) for m, b in enumerate(levels) if (f, b) in runs]
             x, (y, lo, hi) = [p[0] for p in at], np.array([p[1] for p in at]).T
-            a.errorbar(x, y, [y - lo, hi - y], color=colour, marker=marker, ms=0.85 * marker_size(marker), mec="white", mew=0.7, lw=1.1, elinewidth=0.9, label=label)
+            open_marker = f == "cfg_strong"                               # constant CFG as well, only with another weight
+            a.errorbar(x, y, [y - lo, hi - y], color=colour, marker=marker, ms=0.85 * marker_size(marker), mfc="white" if open_marker else colour,
+                       mec=colour if open_marker else "white", mew=1.1 if open_marker else 0.7, ls="--" if open_marker else "-", lw=1.1, elinewidth=0.9, label=label)
         a.set(title=title, xlabel="U-Net evaluations per image")
         a.set_xticks(range(len(levels)), [str(b) for b in levels])
         if key == "kid":

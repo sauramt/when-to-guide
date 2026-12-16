@@ -1,0 +1,13 @@
+# Is an early window better because of its extra steps or because of its larger weight? Constant CFG with the weight of
+# the window (cfg_strong) and the window with the weight of constant CFG (early_weak), at every budget.
+# Written by scripts/make_test_blocks.py from results/selection.json: do not edit by hand.
+defaults: {split: test, n: 500, scheduler: ddim}
+runs:
+  - {id: test_N25_cfg_g11, family: cfg_strong, budget: 50, steps: 25, policy: {policy: cfg, gamma: 11}}
+  - {id: test_N33_early_g7.5, family: early_weak, budget: 50, steps: 33, policy: {policy: window, pos: early, gamma: 7.5, p: 0.5}}
+  - {id: test_N19_cfg_g11, family: cfg_strong, budget: 38, steps: 19, policy: {policy: cfg, gamma: 11}}
+  - {id: test_N25_early_g7.5, family: early_weak, budget: 38, steps: 25, policy: {policy: window, pos: early, gamma: 7.5, p: 0.5}}
+  - {id: test_N10_cfg_g11, family: cfg_strong, budget: 20, steps: 10, policy: {policy: cfg, gamma: 11}}
+  - {id: test_N13_early_g7.5, family: early_weak, budget: 20, steps: 13, policy: {policy: window, pos: early, gamma: 7.5, p: 0.5}}
+  - {id: test_N7_early_p0.75_g7.5, family: early_weak, budget: 12, steps: 7, policy: {policy: window, pos: early, gamma: 7.5, p: 0.75}}
+  - {id: test_dpm_N10_cfg_g11, family: cfg_strong, budget: 20, steps: 10, policy: {policy: cfg, gamma: 11}, scheduler: dpm}

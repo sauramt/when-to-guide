@@ -33,9 +33,9 @@ OUT = paths.OUT / "tables"
 BLOCKS = ("test_main.yaml", "test_steps.yaml", "test_tradeoff.yaml", "test_extended.yaml", "test_dpm.yaml", "test_schedules.yaml", "test_diversity.yaml",
           "test_small.yaml", "test_saving.yaml")
 NAMES = {                                                                 # family -> name in the tables, in this order
-    "none": "no guidance", "cfg": "constant CFG", "default": r"constant CFG, default $\gamma$",
+    "none": "no guidance", "cfg": "constant CFG", "default": r"constant CFG, default $\gamma$", "cfg_strong": "constant CFG, weight of the window",
     "linear": "linear schedule", "cosine": "cosine schedule",
-    "early": "early window", "middle": "middle window", "late": "late window", "interval": "published interval",
+    "early_weak": "early window, weight of constant CFG", "early": "early window", "middle": "middle window", "late": "late window", "interval": "published interval",
     "ib": "IB-CFG (published)", "ib_late": r"IB-CFG, $\log\beta^* = 7$", "ib_shuffled": r"IB-CFG, $\log\beta^* = 7$, shuffled",
     "ib_cheap": "IB-CFG, reduced cost (ours)", "early_p": "early window, tuned length", "stop": "shift stop (ours)",
     "first75": r"guidance in the first 75\,\%", "first50": r"guidance in the first 50\,\%", "first25": r"guidance in the first 25\,\%"}
@@ -235,6 +235,31 @@ def decomposition(specs, families=("early", "middle", "late"), n=500):
     return (tex, md, macros) if rows else (None, None, {})
 
 
+def equal_weights(specs, n=500):
+    """The early window next to constant CFG with the same guidance weight (configs/test_weights.yaml), per budget and sampler.
+
+    The scores, above all HPSv2.1, depend on the weight, and the early window has a larger one than constant CFG. Two sets of rows:
+        weights<B>   all runs, compared with the tuned constant CFG as in the other tables
+        same<B>      the windows compared with the constant CFG that has their weight
+    Returns {name: rows}; the names of the DPM-Solver++ runs end with "dpm".
+    """
+    path, out = paths.CONFIGS / "test_weights.yaml", {}
+    crossed = load_block(path) if path.exists() else []
+    for b, sampler in sorted({(s["budget"], s["scheduler"]) for s in crossed}):
+        here = lambda s: s["budget"] == b and s.get("scheduler", "ddim") == sampler
+        tuned = [s for s in specs if here(s) and s["family"] in ("cfg", "early", "early_p")]
+        other = [s for s in crossed if here(s)]
+        name = f"{b}{'' if sampler == 'ddim' else sampler}"
+        if any(map(available, other)):
+            out[f"weights{name}"] = rows_of(tuned + other, n=n)
+        windows = [s for s in tuned if s["family"] != "cfg"]
+        strong = next((s for s in (*other, *tuned) if s["family"] in ("cfg", "cfg_strong") and available(s)
+                       and any(s["policy"]["gamma"] == w["policy"]["gamma"] for w in windows)), None)
+        if strong:
+            out[f"same{name}"] = rows_of([strong, *windows], ref_family=strong["family"], n=n)
+    return out
+
+
 def replay_macros(r):
     """Numbers of the analysis of the logged signals (scripts/replay.py), for the text."""
     pct = lambda x: f"{100 * x:.0f}"
@@ -352,6 +377,9 @@ if __name__ == "__main__":
 
     tables["dpm12"] = (rows_of([s for s in specs if s.get("scheduler") == "dpm" and s["budget"] == 12]), columns("policy", "N", "gamma", "C", "clip", "pick", "hps", "kid"))
 
+    for name, rows in equal_weights([s for s in specs if s["id"] in chosen]).items():
+        tables[name] = (rows, columns("policy", "N", "gamma", "C", "clip", "pick", "hps", "kid"))
+
     for name, (rows, cols) in tables.items():
         if not rows:
             continue
@@ -414,6 +442,7 @@ if __name__ == "__main__":
     md = "\n\n".join(f"### {name} (n = {rows[0][1].n} prompts)\n\n{markdown(rows, cols)}" for name, (rows, cols) in tables.items() if rows)
     if dec_md:
         md += f"\n\n### decomposition of the PickScore difference between the half windows and constant CFG (n = 500)\n\n{dec_md}"
-    md += "\n\n(+) / (-): significantly better / worse than constant CFG with the same budget (paired 95 % interval excludes zero).\n"
+    md += ("\n\n(+) / (-): significantly better / worse than constant CFG with the same budget (paired 95 % interval excludes zero); in the tables\n"
+           "same<budget> than constant CFG with the same budget and the same guidance weight.\n")
     (OUT / "summary.md").write_text(md, encoding="utf8", newline="\n")
     print(md)

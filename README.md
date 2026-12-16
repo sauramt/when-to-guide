@@ -26,8 +26,9 @@ IB-CFG with log β* = 7 (weight 14) loses 0.39 [0.32, 0.46]. The order is the on
 with fewer steps; the early window comes closest in PickScore, while the interval keeps the images as close to real photos as constant CFG does.
 
 **With 20 evaluations per image the picture changes,** because every additional step is worth more: the early window with 13 steps is level with constant CFG with 10 steps
-in PickScore (+0.04 [−0.01, +0.08]) and better in HPSv2.1 (+0.54 [+0.38, +0.71]), but worse in CLIP score (−0.33) and KID (+1.34). The middle and the late window lose
-at this budget as well (−0.25 and −0.54). The two preference models disagree about the size of the gain, so a blind test with people is on its way.
+in PickScore (+0.04 [−0.01, +0.08]), but worse in CLIP score (−0.33) and KID (+1.34). The middle and the late window lose at this budget as well (−0.25 and −0.54).
+In HPSv2.1 the early window is better (+0.54 [+0.38, +0.71]), but **this gain probably comes from its larger guidance weight** (11 instead of 7.5), not from the window: on the
+validation prompts constant CFG with weight 11 has an even higher HPSv2.1 (by 0.28) and the same PickScore. The test runs with equal weights are on their way, and so is a blind test with people.
 
 ## Results on the validation prompts
 
