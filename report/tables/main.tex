@@ -2,16 +2,17 @@
 \toprule
 Policy & $N$ & $\gamma$ & $C$ & CLIP$\uparrow$ & PickScore$\uparrow$ & HPSv2.1$\uparrow$ & KID$\downarrow$ & FID$\downarrow$ & LPIPS$\uparrow$ \\
 \midrule
-no guidance & 50 & 1 & 50.0 & 21.91$^{\downarrow}$ & 19.596$^{\downarrow}$ & 19.15$^{\downarrow}$ & 17.78$^{\downarrow}$ & -- & -- \\
-constant CFG & 25 & 7.5 & 50.0 & 26.75 & 21.466 & 25.68 & 3.35 & -- & -- \\
-early window & 33 & 11 & 50.0 & 26.49$^{\downarrow}$ & 21.398$^{\downarrow}$ & 25.73 & 4.75$^{\downarrow}$ & -- & -- \\
-middle window & 33 & 14 & 50.0 & 26.62 & 21.150$^{\downarrow}$ & 25.16$^{\downarrow}$ & 3.50 & -- & -- \\
-late window & 33 & 14 & 50.0 & 26.18$^{\downarrow}$ & 20.758$^{\downarrow}$ & 23.81$^{\downarrow}$ & 6.48$^{\downarrow}$ & -- & -- \\
-published interval & 29 & 11 & 50.0 & 26.72 & 21.242$^{\downarrow}$ & 25.21$^{\downarrow}$ & 3.04 & -- & -- \\
-IB-CFG (published) & 25 & 14 & 50.0 & 26.73 & 21.311$^{\downarrow}$ & 25.73 & 3.98$^{\downarrow}$ & -- & -- \\
-IB-CFG, $\log\beta^* = 7$ & 25 & 14 & 50.0 & 26.56 & 21.078$^{\downarrow}$ & 24.76$^{\downarrow}$ & 3.22 & -- & -- \\
-IB-CFG, reduced cost (ours) & 30 & 14 & 49.9 & 26.61 & 21.286$^{\downarrow}$ & 25.60 & 3.79 & -- & -- \\
-early window, 75\,\% & 28 & 11 & 49.0 & 26.81 & 21.474 & 26.05$^{\uparrow}$ & 4.10$^{\downarrow}$ & -- & -- \\
-shift stop (ours) & 30 & 11 & 49.6 & 26.60 & 21.431 & 25.85$^{\uparrow}$ & 4.88$^{\downarrow}$ & -- & -- \\
+no guidance & 50 & 1 & 50.0 & 21.73$^{\downarrow}$ & 19.629$^{\downarrow}$ & 19.12$^{\downarrow}$ & 17.77$^{\downarrow}$ & 69.8 & -- \\
+constant CFG & 25 & 7.5 & 50.0 & 26.73 & 21.494 & 25.69 & 3.44 & 49.8 & 0.675 \\
+constant CFG, larger weight & 25 & 11 & 50.0 & 26.82 & 21.499 & 26.11$^{\uparrow}$ & 4.80$^{\downarrow}$ & 52.2 & -- \\
+early window & 33 & 11 & 50.0 & 26.54$^{\downarrow}$ & 21.417$^{\downarrow}$ & 25.71 & 4.92$^{\downarrow}$ & 52.1 & 0.683$^{\uparrow}$ \\
+middle window & 33 & 14 & 50.0 & 26.60 & 21.192$^{\downarrow}$ & 25.16$^{\downarrow}$ & 3.09 & 50.7 & 0.684 \\
+late window & 33 & 14 & 50.0 & 26.11$^{\downarrow}$ & 20.785$^{\downarrow}$ & 23.71$^{\downarrow}$ & 5.56$^{\downarrow}$ & 53.8 & 0.662$^{\downarrow}$ \\
+published interval & 29 & 11 & 50.0 & 26.69 & 21.262$^{\downarrow}$ & 25.19$^{\downarrow}$ & 2.90$^{\uparrow}$ & 50.1 & 0.683 \\
+IB-CFG (published) & 25 & 14 & 50.0 & 26.72 & 21.335$^{\downarrow}$ & 25.73 & 3.83 & 51.5 & 0.686$^{\uparrow}$ \\
+IB-CFG, $\log\beta^* = 7$ & 25 & 14 & 50.0 & 26.52$^{\downarrow}$ & 21.104$^{\downarrow}$ & 24.72$^{\downarrow}$ & 2.81 & 50.6 & -- \\
+IB-CFG, reduced cost (ours) & 30 & 14 & 49.8 & 26.61 & 21.309$^{\downarrow}$ & 25.56 & 3.72 & 51.4 & 0.688$^{\uparrow}$ \\
+early window, 75\,\% & 28 & 11 & 49.0 & 26.82 & 21.492 & 26.03$^{\uparrow}$ & 4.46$^{\downarrow}$ & 51.7 & 0.680$^{\uparrow}$ \\
+shift stop (ours) & 30 & 11 & 49.6 & 26.61$^{\downarrow}$ & 21.454$^{\downarrow}$ & 25.86$^{\uparrow}$ & 4.84$^{\downarrow}$ & 52.2 & 0.680$^{\uparrow}$ \\
 \bottomrule
 \end{tabular}

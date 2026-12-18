@@ -208,7 +208,7 @@ def budgets(n=500):
     runs = {(s["family"], s["budget"]): Run(s, n) for s in specs}
     levels = sorted({b for f, b in runs if f == "early"})                 # constant CFG also ran with other costs, for the decomposition
     shown = [f for f in ("cfg_strong", "early_p", "early", "interval", "middle", "late") if sum((f, b) in runs for b in levels) > 1]
-    fig, ax = plt.subplots(1, 3, figsize=(WIDTH, 1.85), constrained_layout=True)
+    fig, ax = plt.subplots(1, 3, figsize=(WIDTH, 1.70), constrained_layout=True)
     for a, (key, title) in zip(ax, (("pick", "(a) \u0394 PickScore"), ("hps", "(b) \u0394 HPSv2.1"), ("kid", "(c) \u0394 KID, axis inverted"))):
         a.axhline(0, color=FAMILY["cfg"][1], lw=1.5, zorder=1, label="constant CFG")
         for k, f in enumerate(shown):
@@ -258,7 +258,7 @@ def family_legend(fig, r, short=False):
 def shift(part="val"):
     """Scores of all runs against their mean guidance weight and their guidance shift (scripts/guidance_shift.py), and the shift per step."""
     r = load("guidance_shift.json")[part]
-    fig, ax = plt.subplots(1, 3, figsize=(WIDTH, 1.95), constrained_layout=True)
+    fig, ax = plt.subplots(1, 3, figsize=(WIDTH, 1.80), constrained_layout=True)
     cloud(ax[0], r, "mean_weight", "pick", "(a) by mean weight", "mean of γ − 1 over the steps", "PickScore")
     cloud(ax[1], r, "shift", "pick", "(b) by guidance shift", "guidance shift S", "PickScore")
     panel_step_shift(ax[2], load("replay.json"), "(c) shift per step")

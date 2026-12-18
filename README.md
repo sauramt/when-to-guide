@@ -10,28 +10,32 @@ This project compares these choices on one model (Stable Diffusion 1.5) **at equ
 method IB-CFG to it, and makes that method cheaper. Nothing is trained.
 
 <!-- results -->
-## Results (500 test prompts, 50 U-Net evaluations per image)
+## Results (1,000 test prompts, 50 U-Net evaluations per image)
 
 | Policy | Steps | Weight | PickScore against constant CFG | HPSv2.1 | KID (×10⁻³, lower is better) |
 |---|---|---|---|---|---|
-| constant CFG | 25 | 7.5 | reference (21.47) | 25.68 | 3.35 |
-| early window, first 75 % | 28 | 11 | +0.01 [−0.03, +0.04] | 26.05 | 4.10 |
-| shift stop (ours): a stop for every image | 30 | 11 | −0.04 [−0.08, +0.01] | 25.85 | 4.88 |
-| early window, first half | 33 | 11 | −0.07 [−0.11, −0.03] | 25.73 | 4.75 |
-| IB-CFG, log β* = 10 (the threshold of the paper for SD3) | 25 | 14 | −0.16 [−0.21, −0.10] | 25.73 | 3.98 |
-| IB-CFG, reduced cost (ours) | 30 | 14 | −0.18 [−0.24, −0.12] | 25.60 | 3.79 |
-| published interval | 29 | 11 | −0.23 [−0.29, −0.16] | 25.21 | 3.04 |
-| middle window | 33 | 14 | −0.32 [−0.38, −0.25] | 25.16 | 3.50 |
-| IB-CFG, log β* = 7 | 25 | 14 | −0.39 [−0.46, −0.32] | 24.76 | 3.22 |
-| late window | 33 | 14 | −0.71 [−0.78, −0.63] | 23.81 | 6.48 |
-| no guidance | 50 | 1 | −1.87 [−1.97, −1.77] | 19.15 | 17.78 |
+| constant CFG | 25 | 7.5 | reference (21.49) | 25.69 | 3.44 |
+| early window, first 75 % | 28 | 11 | −0.00 [−0.03, +0.02] | 26.03 | 4.46 |
+| shift stop (ours): a stop for every image | 30 | 11 | −0.04 [−0.07, −0.01] | 25.86 | 4.84 |
+| early window, first half | 33 | 11 | −0.08 [−0.11, −0.05] | 25.71 | 4.92 |
+| IB-CFG, log β* = 10 (the threshold of the paper for SD3) | 25 | 14 | −0.16 [−0.20, −0.12] | 25.73 | 3.83 |
+| IB-CFG, reduced cost (ours) | 30 | 14 | −0.18 [−0.23, −0.14] | 25.56 | 3.72 |
+| published interval | 29 | 11 | −0.23 [−0.28, −0.19] | 25.19 | 2.90 |
+| middle window | 33 | 14 | −0.30 [−0.35, −0.26] | 25.16 | 3.09 |
+| IB-CFG, log β* = 7 | 25 | 14 | −0.39 [−0.44, −0.34] | 24.72 | 2.81 |
+| late window | 33 | 14 | −0.71 [−0.76, −0.66] | 23.71 | 5.56 |
+| no guidance | 50 | 1 | −1.86 [−1.93, −1.80] | 19.12 | 17.77 |
 
 PickScore predicts which of two images people prefer; the differences are paired, with 95 % confidence intervals. Every policy has the guidance weight that was best for it on separate validation prompts.
 
 - **With 50 evaluations per image no policy beats constant CFG**. Guiding the first 75 % of the steps comes closest; the later guidance starts, the more is lost.
+- **Faster with the same 25 steps:** guiding only the first 75, 50 or 25 % of them saves 12, 24 and 38 % of the evaluations and changes PickScore by −0.04 [−0.05, −0.03], −0.16 [−0.18, −0.13] and −0.68 [−0.73, −0.62].
+- **20 evaluations:** +0.03 [−0.00, +0.06] for the first half and +0.04 [+0.01, +0.07] for 75 % against constant CFG with weight 7.5; +0.00 [−0.03, +0.04] and +0.01 [−0.01, +0.04] against constant CFG with the same weight 11. The shift stop (ours) is ahead also at the same weight (+0.03 [+0.01, +0.06]), but spends 20.7 evaluations instead of 20.
+- **Very few evaluations:** with 12 per image (6 steps of constant CFG) the early windows win, because additional steps are then worth more than guidance at the end: +0.13 [+0.07, +0.19] for the first half, +0.15 [+0.10, +0.20] for 75 %.
 - **IB-CFG** decides for every image when guidance starts. It is worse than constant CFG at both thresholds, and its decision does not fit the image: with its switch-on steps given to other prompts at random the images are as good (+0.01 [−0.07, +0.09]). Our cheaper version skips evaluations that it does not need, but the steps bought with them do not help.
 - With the same weight 14, IB-CFG is closer to real photos than constant CFG (KID 3.98 against 5.63), as its paper reports for FID. Constant CFG with the usual weight 7.5 reaches 3.35 and has the better PickScore.
-- **One measured quantity explains the order.** The *guidance shift* S adds up how far guidance moves the image at every step. Fitted on the validation prompts, the curve "PickScore against S" predicts the 7 fixed schedules of the test stage with an error of 0.09; with the mean guidance weight the error is 0.24. It fails for extreme weights late in the trajectory and for IB-CFG.
+- **One measured quantity explains the order.** The *guidance shift* S adds up how far guidance moves the image at every step. Fitted on the validation prompts, the curve "PickScore against S" predicts the 16 fixed schedules of the test stage with an error of 0.10; with the mean guidance weight the error is 0.23. It fails for extreme weights late in the trajectory and for IB-CFG.
+- **DPM-Solver++** instead of DDIM (20 evaluations): −0.11 for the early window, −0.37 for the interval, −0.34 for the middle and −0.56 for the late window: with this sampler nothing beats constant CFG with weight 7.5 at 20 evaluations; at 12 the window of 75 % wins again (+0.11 [+0.06, +0.16]).
 
 Some test runs are still on their way; their lines appear here when they are finished.
 

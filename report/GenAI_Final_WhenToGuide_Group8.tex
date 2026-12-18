@@ -31,7 +31,7 @@
 \renewcommand{\topfraction}{0.9}                             % a page may consist mostly of figures, so none of them waits for the end
 \renewcommand{\textfraction}{0.08}
 \renewcommand{\floatpagefraction}{0.85}
-\setlength{\bibsep}{1pt plus 0.5pt}
+\setlength{\bibsep}{0pt plus 0.5pt}
 \renewcommand{\bibfont}{\footnotesize}                       % 25 references on less than half a page
 \renewcommand{\bibsection}{\section{References}}             % numbered: the course format asks for a section 6
 
@@ -60,7 +60,7 @@ With 50 evaluations per image no policy beats guidance at every step.
 %]NO50
 When only the first, the central or the last half of the steps is guided, a model of human preference expects \num{main-early-share}\,\%, \num{main-middle-share}\,\% and \num{main-late-share}\,\% of viewers to prefer the resulting image to the one with guidance at every step. The order follows the guidance shift, the distance by which guidance moves the image, more closely than the mean guidance weight. IB-CFG, a recent method that lets the model decide for every image when guidance starts, loses as well (\num{main-ib-share}\,\%): for a single image its statistic is dominated by a term that carries no guidance gain, and its decisions work just as well when they are handed to other images at random.
 %[ABS
-\todo{savings (S1) and 12 evaluations (S2, W1, A6)}
+Leaving the last quarter of the steps unguided saves 12\,\% of the evaluations at a small cost ($\num{saving-first75-dpick}$ in PickScore). With 12 evaluations per image the early windows beat constant CFG, because an additional step is then worth more than guidance at the end; with 20, only our shift stop, which ends guidance when it no longer moves the image, is still slightly ahead at equal weight; from 38 evaluations on, guidance at every step is best.
 %]ABS
 \end{abstract}
 
@@ -86,7 +86,7 @@ These claims cannot be compared: they come from different models and metrics, an
 
 \textbf{Restricting guidance.} \citet{kynkaanniemi2024interval} apply guidance only for noise levels in an interval. On ImageNet models the interval is found by grid search; for SDXL \citep{podell2023sdxl} it is chosen by visual inspection and evaluated only qualitatively. Adaptive Guidance \citep{castillo2025adaptive} stops when the cosine between the two predictions reaches a threshold; for the same number of evaluations it reproduces a longer guided run more closely than constant CFG with fewer steps, but whether its images are also better is not measured. \citet{zhang2025stepag} show that this cosine is not monotone for public models and propose to guide a fixed first fraction of the steps (Step AG); they report FID and CLIP scores at equal steps and do not test later windows. \citet{jin2026stagewise} compare a constant weight with an interval and other schedules on SD 3.5, also at a fixed number of steps, where the interval is cheaper. IB-CFG \citep{gao2026ibcfg} was tested on SiT, DiT, SD3 and FLUX.1, always with both evaluations at every step.
 
-\textbf{Faster sampling.} Deterministic samplers such as DDIM \citep{song2021ddim} and DPM-Solver++ \citep{lu2025dpmsolverpp} reduce the number of steps, and guided models can be distilled into a network that needs one evaluation per step \citep{meng2023distillation}. Skipping unconditional evaluations needs no training and combines with any sampler.
+\textbf{Faster sampling.} Few-step samplers such as DDIM \citep{song2021ddim} and DPM-Solver++ \citep{lu2025dpmsolverpp} and the distillation of guided models \citep{meng2023distillation} are complementary: skipping unconditional evaluations needs no training and combines with any sampler.
 
 \textbf{Our contributions} are:
 \begin{itemize}
@@ -188,15 +188,15 @@ All policies run in the same sampling loop. The batch of a step holds all condit
 With 50 evaluations per image, no half window beats constant CFG (Table~\ref{tab:main}), and the loss in PickScore grows the later the window lies: $\num{main-early-dpick}$ for the early, $\num{main-middle-dpick}$ for the middle and $\num{main-late-dpick}$ for the late window. PickScore is trained as the logit of a choice between two images, so it expects \num{main-early-share}\,\%, \num{main-middle-share}\,\% and \num{main-late-share}\,\% of viewers to choose the image of the window. The published interval, which leaves out the first steps, lies between the early and the middle window ($\num{main-interval-dpick}$). HPSv2.1 gives the same order.
 %]EQUAL
 %[SAME50
-\todo{equal weight at 50 (W1)}
+At equal weight the early window loses too: against constant CFG with $\gamma = 11$ by \diff{same50-early-dpick} in PickScore and by $\num{same50-early-dhps}$ in HPSv2.1.
 %]SAME50
 %[SCHED
-\todo{linear and cosine (B4)}
+%
 %]SCHED
 
 Figure~\ref{fig:examples} shows what happens. The early window produces nearly the same picture as constant CFG (LPIPS distance \num{dist-B50-early-cfg}). The policies that leave out the first steps keep the layout that the unguided start has fixed (\num{dist-B50-interval-cfg} for the interval, \num{dist-B50-middle-cfg} for the middle and \num{dist-B50-late-cfg} for the late window); guidance then only sharpens what is there, and the later it comes the duller and more cluttered the image remains.
 %[DIST
-\todo{distance to unguided images (X2)}
+%
 %]DIST
 
 %[STEPS
@@ -217,7 +217,7 @@ Figure~\ref{fig:examples} shows what happens. The early window produces nearly t
 \begin{figure}[t]
 \centering
 \includegraphics[width=\linewidth]{figures/shift.pdf}
-\caption{PickScore of all runs of the weight sweep on validation prompts (50 evaluations per image; points of a policy differ in $\gamma$) against (a) the mean weight and (b) the guidance shift $S$ of Eq.~\eqref{eq:S}. The grey curves are fitted to the filled markers, open markers were scored afterwards. (c) The shift $|\sigma_{i+1} - \sigma_i|\sqrt{G}$ of every step of constant CFG (median, 50\,\% and 80\,\% of 200 prompts).}
+\caption{PickScore of all runs of the weight sweep (validation prompts, 50 evaluations; points of a policy differ in $\gamma$) against (a) the mean weight and (b) the guidance shift $S$ (Eq.~\eqref{eq:S}); grey curves fitted to the filled markers. (c) Shift $|\sigma_{i+1} - \sigma_i|\sqrt{G}$ per step of constant CFG (median, 50\,\% and 80\,\% of 200 prompts).}
 \label{fig:shift}
 \end{figure}
 
@@ -230,10 +230,10 @@ Its limits are extreme weights and unequal guidance. With $\gamma = 20$ the midd
 
 \textbf{Realism and diversity.}
 %[KID
-\todo{other weights (B1)}
+KID tells another story at first: it grows with the weight of constant CFG, from \num{weight-cfg-5-kid} for $\gamma = 5$ to \num{weight-cfg-14-kid} for $\gamma = 14$, and an unguided start lowers it. But for every policy of Table~\ref{tab:main}, constant CFG with one of the tested weights has both a lower KID and a higher PickScore.
 %]KID
 %[LPIPS
-\todo{diversity (B3)}
+%
 %]LPIPS
 
 \subsection{IB-CFG on Stable Diffusion 1.5 (RQ2)}
@@ -242,7 +242,7 @@ Its limits are extreme weights and unequal guidance. With $\gamma = 20$ the midd
 \begin{figure}[t]
 \centering
 \includegraphics[width=\linewidth]{figures/signals.pdf}
-\caption{IB-CFG with 25 steps. (a) Its statistic $D$ without guidance (median, 50\,\% and 80\,\% of \num{replay-n} validation prompts) with two thresholds. (b) The step at which it switches guidance on for these thresholds. (c) PickScore against constant CFG with the same weight on \num{adapt-test-7-n} test prompts, by switch-on step ($\log\beta^* = 7$), for IB-CFG and for its switch-on steps shuffled between the prompts.}
+\caption{IB-CFG with 25 steps. (a) Its statistic $D$ without guidance (median, 50\,\% and 80\,\% of \num{replay-n} validation prompts) and two thresholds. (b) Its switch-on step. (c) PickScore against constant CFG of the same weight (\num{adapt-test-7-n} test prompts, $\log\beta^* = 7$) by switch-on step, with these steps shuffled between prompts as control.}
 \label{fig:signals}
 \end{figure}
 
@@ -262,12 +262,12 @@ For SD3 its authors report gains over constant CFG of the same weight in FID and
 
 \textbf{Same computation.}
 %[COMP
-With probing at every second step and the stop at $r = 0.1$, 30 steps of IB-CFG cost \num{main-ib_cheap-C} evaluations instead of 60. The five steps that this buys do not improve the images: the cheaper variant is level with IB-CFG in PickScore (\diff{pair-main-ib_cheap-ib-pick}) and stays below constant CFG ($\num{main-ib_cheap-dpick}$). What costs quality is the late start, not the early stop: with guidance from the first step and the same stop (shift stop), the difference to constant CFG is not significant (\diff{main-stop-dpick}). An early window of 75\,\%, which needs no decision, is level with constant CFG (\diff{main-early_p-dpick}) and better than the shift stop, by \num{pair-main-stop-early_p-abs}. At the end of the trajectory too, a decision per image has no advantage over a fixed window of the same cost.
+With probing at every second step and the stop at $r = 0.1$, 30 steps of IB-CFG cost \num{main-ib_cheap-C} evaluations instead of 60, but the five extra steps do not make up for the two rules: the cheaper variant is slightly worse than IB-CFG (\diff{pair-main-ib_cheap-ib-pick}) and stays below constant CFG ($\num{main-ib_cheap-dpick}$). The late start costs the quality, not the stop: with guidance from the first step and the same stop (shift stop) the loss against constant CFG is small (\diff{main-stop-dpick}). An early window of 75\,\%, which needs no decision, is level with constant CFG (\diff{main-early_p-dpick}) and ahead of the shift stop by \num{pair-main-stop-early_p-abs}.
 %]COMP
 
 \textbf{Same steps.}
 %[SAVING
-\todo{same steps (S1)}
+Who keeps 25 steps and $\gamma = 7.5$ can drop guidance at the end. Guiding only the first 75, 50 or 25\,\% of the steps saves 12, 24 and 38\,\% of the evaluations and changes PickScore by \diff{saving-first75-dpick}, \diff{saving-first50-dpick} and \diff{saving-first25-dpick}. From the share of $S$ in the guided steps we had predicted $-0.02$, $-0.06$ and $-0.26$ before scoring these images: the order is right, but every loss is two to three times larger.
 %]SAVING
 
 \subsection{Other budgets and another sampler (RQ4)}
@@ -275,13 +275,13 @@ With probing at every second step and the stop at $r = 0.1$, 30 steps of IB-CFG 
 
 \textbf{Fewer evaluations.}
 %[B20
-\todo{20 evaluations (W1, A8)}
+The fewer steps there are, the more an additional one is worth. With 20 evaluations (\num{frontier20-cfg-N} steps of constant CFG) the window of 75\,\% is slightly ahead in PickScore (\diff{frontier20-early_p-dpick}) and the first half is level (\diff{frontier20-early-dpick}), but against constant CFG with their own weight $\gamma = 11$ neither is (\diff{same20-early_p-dpick} and \diff{same20-early-dpick}), and their higher HPSv2.1 comes from that weight. The middle and the late window lose ($\num{frontier20-middle-dpick}$ and $\num{frontier20-late-dpick}$).
 %]B20
 %[B12
-\todo{12 evaluations (S2)}
+With 12 evaluations constant CFG is left with \num{frontier12-cfg-N} steps, and here the early windows win: by \diff{frontier12-early-dpick} with \num{frontier12-early-N} steps (first half) and by \diff{frontier12-early_p-dpick} with \num{frontier12-early_p-N} (75\,\%), with $\gamma = 11$ on both sides, and also in HPSv2.1 ($\num{frontier12-early-dhps}$ and $\num{frontier12-early_p-dhps}$). The decomposition shows why: from \num{frontier12-cfg-N} to \num{frontier12-early-N} steps constant CFG gains $\num{dec-12-steps-pick}$, more than the window loses by leaving its last steps unguided ($\num{dec-12-early-price-pick}$).
 %]B12
 %[B38
-\todo{38 evaluations (A6, W1)}
+With 38 evaluations no window is ahead at equal weight (75\,\% \diff{same38-early_p-dpick}, first half \diff{same38-early-dpick}); the gain of the window of 75\,\% over $\gamma = 7.5$ (\diff{frontier38-early_p-dpick}) is matched by constant CFG with $\gamma = 11$ ($\num{weights38-cfg_strong-dpick}$). At $B = 20$ the shift stop is the only policy that is ahead also at equal weight (\diff{same20-stop-dpick}), but its stop varies from image to image and it spends \num{frontier20-stop-C} evaluations instead of 20; at 38 it is level. The cheaper IB-CFG loses at both budgets ($\num{frontier20-ib_cheap-dpick}$ and $\num{frontier38-ib_cheap-dpick}$).
 %]B38
 
 \begin{figure}[t]
@@ -292,7 +292,7 @@ With probing at every second step and the stop at $r = 0.1$, 30 steps of IB-CFG 
 \end{figure}
 
 %[DPM
-\todo{DPM-Solver++ (B2, S2)}
+\textbf{Another sampler.} With DPM-Solver++(2M) and 20 evaluations every restricted policy loses against constant CFG in PickScore, the early ones least (first half $\num{dpm-early-dpick}$) and the late window most ($\num{dpm-late-dpick}$); the interval falls to the level of the middle window ($\num{dpm-interval-dpick}$ and $\num{dpm-middle-dpick}$). Constant CFG itself loses with $\gamma = 11$ here ($\num{weights20dpm-cfg_strong-dpick}$), and at that weight the first half is level (\diff{same20dpm-early-dpick}). With 12 evaluations the window of 75\,\% wins again (\diff{dpm12-early_p-dpick}).
 %]DPM
 
 %[BLIND
@@ -301,9 +301,9 @@ With probing at every second step and the stop at $r = 0.1$, 30 steps of IB-CFG 
 
 \subsection{Demo}
 
-The demo is a web page that generates one prompt with several policies side by side, from the same initial noise. Below each image it shows which steps were guided, the number of U-Net evaluations and the measured time. The policies run with the same number of steps, to see what each one saves, or with the same budget, to see what the saved evaluations buy.
+A web page generates one prompt with several policies side by side from the same initial noise, at equal steps or at an equal budget, and shows under each image the guided steps, the number of U-Net evaluations and the time.
 %[TIME
-\todo{seconds per image (T1)}
+On the laptop GPU one image takes \num{time-N25_cfg_g7.5-b1} seconds with 50 evaluations and \num{time-N25_early_g11-b1} seconds with 38.
 %]TIME
 
 % =====================================================================
@@ -311,13 +311,13 @@ The demo is a web page that generates one prompt with several policies side by s
 
 On SD 1.5 the question in the title has a simple answer: guide from the first step, and for as long as the budget allows.
 %[CONC1
-\todo{all budgets}
+With 12 evaluations per image a window that drops guidance at the end was better than constant CFG with both samplers. With 20, only the shift stop was still ahead at equal weight, by a small margin, with slightly more evaluations and not with DPM-Solver++. With 38 and 50, no policy was better than constant CFG with a well-chosen weight.
 %]CONC1
 The beginning matters most because the sampler removes most of the noise there, so guidance moves the image furthest; what an unguided start has fixed, later guidance cannot repair. Policies that skip evaluations are best when they skip them at the end:
 %[CONC2
-\todo{savings (S1)}
+without guidance in the last quarter of 25 steps, 12\,\% of the evaluations are saved at a cost of \num{saving-first75-dpick-abs} in PickScore.
 %]CONC2
-Rules that read the start or the stop of guidance from the predictions of the model were never better than a fixed choice of the same cost. The statistic of IB-CFG is sound in expectation, but its decision for a single image is no better than a random one.
+Rules that read the start of guidance from the predictions of the model were never better than a fixed choice of the same cost; the shift stop, which reads the stop, was ahead only at 20 evaluations, where it also spent more. The statistic of IB-CFG is sound in expectation, but its decision for a single image is no better than a random one.
 
 \textbf{Limitations.} We tested one U-Net model at one resolution, with captions of photographs. PickScore and HPSv2.1 are models of human preference, and
 %[LIMIT
